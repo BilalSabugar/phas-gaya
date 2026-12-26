@@ -21,6 +21,12 @@ export const toNet = (c: Case): NetCase => ({
   ids: c.evidence.filter((e) => LINKING.includes(e.kind)).map(({ kind, value }) => ({ kind, value })),
 });
 
+/** Real cases are only ever compared with other real cases, never with samples or practice runs. */
+export function comparable(c: Pick<Case, "id" | "mode">, all: Case[]): NetCase[] {
+  const others = all.filter((x) => x.id !== c.id);
+  return c.mode === "real" ? others.filter((x) => x.mode === "real").map(toNet) : [...SAMPLE_CASES, ...others.filter((x) => x.mode !== "real").map(toNet)];
+}
+
 export const matches = (kind: EvidenceKind, value: string, cases: NetCase[], self?: string) =>
   cases.filter((c) => c.id !== self && c.ids.some((i) => i.kind === kind && i.value === value));
 

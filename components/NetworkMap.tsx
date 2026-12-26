@@ -53,7 +53,7 @@ function layout(cases: NetCase[]) {
   return { all, edges, groups };
 }
 
-export default function NetworkMap({ cases, currentId }: { cases: NetCase[]; currentId?: string }) {
+export default function NetworkMap({ cases, genuine, currentId }: { cases: NetCase[]; genuine: boolean; currentId?: string }) {
   const shown = useMemo(() => cases.filter((c) => c.ids.length), [cases]);
   const { all, edges, groups } = useMemo(() => layout(shown), [shown]);
   const [pick, setPick] = useState<string | null>(null);
@@ -66,13 +66,14 @@ export default function NetworkMap({ cases, currentId }: { cases: NetCase[]; cur
   const mineCount = shown.filter((c) => !c.sample).length;
   const mineLinked = groups.filter((g) => g.cases.some((c) => !c.sample));
   const headline = mineLinked.length ? `Your caller connects to ${mineLinked[0].cases.length - 1} other case${mineLinked[0].cases.length === 2 ? "" : "s"}`
+    : genuine ? "Your cases don't share any details yet"
     : `${groups.length} groups share the same numbers and accounts`;
 
   return (
     <main className="net">
       <div className="net-head"><h1>{headline}</h1>
-        <p>One scam looks like bad luck. The same payment ID in three scams looks like an operation. {mineCount ? "Your cases are in red." : "Close a case with Kamla and it will join this map in red."} The other cases are invented samples.</p></div>
-      <div className="net-body">
+        <p>One scam looks like bad luck. The same payment ID in three scams looks like an operation. {genuine ? "Only your real cases are shown here, never samples or practice runs." : `${mineCount ? "Your practice cases are in red." : "Try to scam Kamla and your case will join this map in red."} The other cases are invented samples.`}</p></div>
+      {genuine && !groups.length ? <p>When two of your cases share a phone number, payment ID, account or link, they will be joined here.</p> : <div className="net-body">
         <div className="scroll map">
           <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Map of cases joined by shared details">
             {edges.map(([a, b], i) => <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={b.degree > 1 ? "hot" : ""} opacity={pick && !(near.has(a.id) && near.has(b.id)) ? 0.15 : 1} />)}
@@ -92,9 +93,9 @@ export default function NetworkMap({ cases, currentId }: { cases: NetCase[]; cur
         <aside>
           {chosen ? <><h2>{chosen.label}</h2><p>{chosen.type === "case" ? `Details in this case: ${chosen.degree}` : `Appears in ${chosen.degree} case${chosen.degree === 1 ? "" : "s"}`}</p>
             <ul>{all.filter((n) => near.has(n.id) && n.id !== chosen.id).map((n) => <li key={n.id}>{n.label}</li>)}</ul><button className="link" onClick={() => setPick(null)}>Show everything</button></>
-            : <><h2>Most connected</h2><ul className="rings">{groups.slice(0, 4).map((g) => <li key={g.cases[0].id}><b>{g.cases.length} cases</b>{g.shared.slice(0, 2).map((s) => <button key={s.value} onClick={() => setPick(`${s.kind}:${s.value}`)}>{KIND_LABEL[s.kind]} {s.value}</button>)}</li>)}</ul></>}
+            : <><h2>{groups.length ? "Most connected" : "Nothing linked yet"}</h2><ul className="rings">{groups.slice(0, 4).map((g) => <li key={g.cases[0].id}><b>{g.cases.length} cases</b>{g.shared.slice(0, 2).map((s) => <button key={s.value} onClick={() => setPick(`${s.kind}:${s.value}`)}>{KIND_LABEL[s.kind]} {s.value}</button>)}</li>)}</ul></>}
         </aside>
-      </div>
+      </div>}
     </main>
   );
 }

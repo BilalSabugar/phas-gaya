@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { inspectLink } from "@/lib/evidence";
-import { SAMPLE_CASES, matches, toNet } from "@/lib/network";
+import { comparable, matches } from "@/lib/network";
 import { KIND_LABEL, LINKING, type Case } from "@/lib/types";
 import { clock, dateTime, time } from "./format";
+import type { Prefill } from "./Rescue";
 
 const transcript = (c: Case) => c.messages.map((m) => `[${new Date(m.at).toISOString()}] ${m.from === "scammer" ? "CALLER" : "KAMLA (DECOY)"}: ${m.text}`).join("\n");
 
-export default function CaseFile({ c, cases, onOpen, onStart, onClear }: { c: Case | null; cases: Case[]; onOpen: (c: Case) => void; onStart: () => void; onClear: () => void }) {
+export default function CaseFile({ c, cases, onOpen, onStart, onLost, onClear }: { c: Case | null; cases: Case[]; onOpen: (c: Case) => void; onStart: () => void; onLost: (p: Prefill) => void; onClear: () => void }) {
   const [hash, setHash] = useState("");
   const text = useMemo(() => (c ? transcript(c) : ""), [c]);
   useEffect(() => {
@@ -21,14 +22,16 @@ export default function CaseFile({ c, cases, onOpen, onStart, onClear }: { c: Ca
       <Saved cases={cases} onOpen={onOpen} onClear={onClear} /></main>
   );
 
-  const others = [...cases.filter((x) => x.id !== c.id).map(toNet), ...SAMPLE_CASES];
+  const others = comparable(c, cases);
   const linked = c.evidence.filter((e) => LINKING.includes(e.kind)).flatMap((e) => matches(e.kind, e.value, others, c.id).map((m) => ({ e, m })));
   const start = c.messages[0].at, end = c.endedAt ?? c.messages.at(-1)!.at;
+  const real = c.mode === "real";
+  const payTo = c.evidence.filter((e) => ["upi", "bank_account", "phone"].includes(e.kind)).map((e) => `${KIND_LABEL[e.kind]} ${e.value}`).join(", ");
   const ref = `PG-${c.id.toUpperCase()}`;
 
   const download = () => {
     const body = [
-      `PHAS GAYA CASE FILE ${ref}`, `Suspected scam: ${c.title}`, `Started: ${new Date(start).toISOString()}`, `Duration: ${clock(end - start)}`,
+      ...(real ? [] : ["PRACTICE CASE. NOT EVIDENCE. DO NOT SUBMIT.", ""]), `PHAS GAYA CASE FILE ${ref}`, `Suspected scam: ${c.title}`, `Started: ${new Date(start).toISOString()}`, `Duration: ${clock(end - start)}`,
       `Kamla is an invented character run by software${c.engine === "ai" ? " (AI)" : " (scripted rules)"}. The caller did not speak to a real person.`, "",
       "DETAILS GIVEN BY THE CALLER", ...(c.evidence.length ? c.evidence.map((e) => `- ${KIND_LABEL[e.kind]}: ${e.value}\n  Said: "${e.quote}"`) : ["- None"]), "",
       "LINKS TO OTHER CASES", ...(linked.length ? linked.map(({ e, m }) => `- ${KIND_LABEL[e.kind]} ${e.value} also in ${m.id} ${m.title}${m.sample ? " (SAMPLE DATA)" : ""}`) : ["- None"]), "",
@@ -42,6 +45,7 @@ export default function CaseFile({ c, cases, onOpen, onStart, onClear }: { c: Ca
   return (
     <main className="file">
       <article className="paper">
+        {!real && <p className="practice">Practice case. No real scammer was involved, so don&apos;t submit it as evidence.</p>}
         <header>
           <div><h1>{c.title}</h1><p>Case {ref}, {dateTime(start)}{c.closed ? "" : ", still open"}</p></div>
           <div className="row noprint"><button className="btn red" onClick={() => window.print()}>Print or save as PDF</button><button className="btn ghost" onClick={download}>Download text</button></div>
@@ -55,7 +59,8 @@ export default function CaseFile({ c, cases, onOpen, onStart, onClear }: { c: Ca
         <h2>Links to other cases</h2>
         {linked.length ? <ul>{linked.map(({ e, m }) => <li key={e.value + m.id}><b>{e.value}</b> also appears in {m.title}{m.sample ? " (sample data)" : ""}</li>)}</ul> : <p>None of these details appear in another saved case.</p>}
         <h2>Report it</h2>
-        <p>Phas Gaya does not file reports for you. Attach this file to a complaint at <a href="https://cybercrime.gov.in" target="_blank" rel="noreferrer">cybercrime.gov.in</a>. If money was lost, call <a href="tel:1930">1930</a> first, because quick reporting gives the best chance of stopping the transfer.</p>
+        {real ? <><p>Phas Gaya does not file reports for you. If you lost money, call <a href="tel:1930">1930</a> first, then attach this file to a complaint at <a href="https://cybercrime.gov.in" target="_blank" rel="noreferrer">cybercrime.gov.in</a>. If they tried but got nothing, report the number on <a href="https://sancharsaathi.gov.in/sfc/" target="_blank" rel="noreferrer">Sanchar Saathi</a>.</p>
+          <button className="btn yellow noprint" onClick={() => onLost({ key: c.id, story: `I was contacted by someone running a suspected scam (${c.title}). Their first message was: "${c.messages[0].text}"`, to: payTo })}>I lost money, help me report it</button></> : <p>With a real case, this section explains where to report it.</p>}
         <h2>Full conversation</h2>
         <ol className="script">{c.messages.map((m) => <li key={m.id}><time>{time(m.at)}</time><b>{m.from === "scammer" ? "Caller" : "Kamla (decoy)"}</b><span>{m.text}</span></li>)}</ol>
         <p className="small">Kamla is an invented character run by software, using {c.engine === "ai" ? "live AI" : "scripted replies"} in this case. Details were pulled from the caller&apos;s own messages and may be false or belong to someone else, so treat them as leads and not proof.</p>
@@ -70,7 +75,7 @@ function Saved({ cases, current, onOpen, onClear }: { cases: Case[]; current?: s
   if (!cases.length) return null;
   return (
     <aside className="saved noprint"><h2>Your cases</h2>
-      <ul>{cases.map((x) => <li key={x.id}><button aria-current={x.id === current || undefined} onClick={() => onOpen(x)}><b>{x.title}</b><span>{dateTime(x.startedAt)}, {x.evidence.length} details</span></button></li>)}</ul>
+      <ul>{cases.map((x) => <li key={x.id}><button aria-current={x.id === current || undefined} onClick={() => onOpen(x)}><b>{x.title}</b><span>{x.mode === "real" ? "Real" : "Practice"}, {dateTime(x.startedAt)}, {x.evidence.length} details</span></button></li>)}</ul>
       <p className="small">Saved only in this browser.</p><button className="link" onClick={onClear}>Delete all my cases</button>
     </aside>
   );

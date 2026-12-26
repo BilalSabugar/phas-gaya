@@ -17,12 +17,12 @@ export default function Live(p: {
   const [text, setText] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState("");
-  const [voice, setVoice] = useState({ listen: false, speak: false });
+  const [voice, setVoice] = useState({ listen: false, speak: false, share: false });
   const chat = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLOListElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
 
-  useEffect(() => setVoice({ listen: canListen(), speak: canSpeak() }), []);
+  useEffect(() => setVoice({ listen: canListen(), speak: canSpeak(), share: "share" in navigator }), []);
   useEffect(() => { if (c.closed) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [c.closed]);
   useEffect(() => { chat.current?.scrollTo({ top: chat.current.scrollHeight, behavior: "smooth" }); }, [c.messages.length, p.busy]);
   useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }); }, [c.log.length]);
@@ -31,6 +31,7 @@ export default function Live(p: {
   const first = c.messages[0]?.at;
   const wasted = first ? clock((c.endedAt ?? Math.max(now, first)) - first) : "0:00";
   const s = c.strategy;
+  const real = c.mode === "real";
   const leads = c.evidence.filter((e) => LINKING.includes(e.kind)).length;
   const submit = () => { if (!text.trim() || p.busy) return; void p.onSend(text); setText(""); };
   const copy = async (id: string, t: string) => { try { await navigator.clipboard.writeText(t); setCopied(id); setTimeout(() => setCopied(""), 1500); } catch { setCopied(""); } };
@@ -44,11 +45,12 @@ export default function Live(p: {
           {voice.speak && <button className="chip" aria-pressed={p.sound} onClick={() => p.onSound(!p.sound)}>{p.sound ? "Voice on" : "Voice off"}</button>}
         </div>
         <div className="chat" ref={chat} aria-live="polite">
-          {!c.messages.length && <div className="empty"><p><strong>You are the scammer.</strong> Tell her the bank account is blocked. Say the police are coming. Ask for money.</p><p>Or paste a real scam message you received.</p></div>}
+          {real ? <p className="tip">Copy each reply below and send it to them. Paste what they answer. Stop whenever you like, and never send money, codes or your own details.</p>
+            : !c.messages.length && <div className="empty"><p><strong>You are the scammer.</strong> Tell her the bank account is blocked. Say the police are coming. Ask for money.</p></div>}
           {c.messages.map((m) => (
             <div key={m.id} className={`msg ${m.from}`}>
               <p>{m.text}</p>
-              {m.from === "kamla" && !p.demo && <button onClick={() => copy(m.id, m.text)}>{copied === m.id ? "Copied" : "Copy reply"}</button>}
+              {m.from === "kamla" && real && <div className="row"><button onClick={() => copy(m.id, m.text)}>{copied === m.id ? "Copied" : "Copy reply"}</button>{voice.share && <button onClick={() => navigator.share({ text: m.text }).catch(() => {})}>Send to app</button>}</div>}
             </div>
           ))}
           {p.busy && <div className="msg kamla dots" aria-label="Kamla is typing"><i /><i /><i /></div>}
@@ -63,10 +65,10 @@ export default function Live(p: {
         ) : (
           <form className="bar" onSubmit={(e) => { e.preventDefault(); submit(); }}>
             <label htmlFor="say" className="sr">Message to Kamla</label>
-            <textarea id="say" rows={1} maxLength={1000} placeholder="Say something a scammer would say" value={text}
+            <textarea id="say" rows={1} maxLength={1000} placeholder={real ? "Paste what they said next" : "Say something a scammer would say"} value={text}
               onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
             <button className="btn red" disabled={p.busy || !text.trim()}>Send</button>
-            {voice.listen && <button type="button" className="btn ghost" onClick={p.onCall} disabled={p.busy}>Call her</button>}
+            {voice.listen && !real && <button type="button" className="btn ghost" onClick={p.onCall} disabled={p.busy}>Call her</button>}
           </form>
         )}
       </section>
@@ -90,14 +92,14 @@ export default function Live(p: {
           : <p className="dim">Nothing yet. She is listening for payment IDs, numbers and links.</p>}
         <h3>Actions</h3>
         {c.log.length ? <ol className="log" ref={log}>{c.log.map((l, i) => <li key={i}><b>{l.tool}</b> {l.text}</li>)}</ol> : <p className="dim">Each step she takes will be listed here.</p>}
-        {!c.closed && c.messages.length > 0 && <button className="btn yellow" onClick={p.onEnd}>Reveal and close the case</button>}
+        {!c.closed && c.messages.length > 0 && <button className="btn yellow" onClick={p.onEnd}>{real ? "Finish and close the case" : "Reveal and close the case"}</button>}
       </section>
 
       <dialog ref={dialog} className="reveal" onClose={p.onCloseReveal} aria-labelledby="rev-h">
         <Kamla mood="sly" />
         <div>
-          <h2 id="rev-h">{c.engine === "ai" ? "Phas gaya! You were talking to an AI." : "Phas gaya! You were talking to a bot."}</h2>
-          <p>Kamla kept the caller busy for <b>{wasted}</b> and captured <b>{c.evidence.length} detail{c.evidence.length === 1 ? "" : "s"}</b>, {leads} of them traceable. They got nothing.</p>
+          <h2 id="rev-h">{c.strategy?.phase === "stand_down" ? "Kamla has stopped here." : real ? "Phas gaya! Case closed." : c.engine === "ai" ? "Phas gaya! You were talking to an AI." : "Phas gaya! You were talking to a bot."}</h2>
+          {c.strategy?.phase === "stand_down" ? <p>{c.closeReason}.</p> : <p>Kamla kept the caller busy for <b>{wasted}</b> and captured <b>{c.evidence.length} detail{c.evidence.length === 1 ? "" : "s"}</b>, {leads} of them traceable.{real ? " Block them now and report what you have." : " They got nothing."}</p>}
           <div className="row"><button className="btn red" onClick={p.onFile}>See the case file</button><button className="btn ghost" onClick={p.onNetwork}>See the network</button></div>
           <button className="link" onClick={p.onAgain}>Start with a new caller</button>
         </div>

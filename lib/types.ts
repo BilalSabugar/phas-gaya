@@ -27,7 +27,10 @@ export interface Strategy {
   suspicion: number;
 }
 export interface LogItem { at: number; tool: string; text: string }
+/** Only 'real' cases came from an actual scammer. */
+export type Mode = "real" | "practice" | "demo";
 export interface Case {
+  mode?: Mode;
   id: string; title: string; startedAt: number; endedAt?: number; lang: Lang;
   messages: Message[]; evidence: Evidence[]; strategy: Strategy | null; log: LogItem[];
   closed: boolean; closeReason?: string; engine?: "ai" | "scripted"; sample?: boolean;

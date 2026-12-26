@@ -1,6 +1,6 @@
 # Phas Gaya
 
-**Hand a scammer over to Kamla aunty, a decoy who wastes their time and collects the evidence.**
+**Check a suspicious message, get help after a fraud, and let Kamla aunty waste the scammer's time.**
 
 *Phas gaya* is Hindi for "got trapped".
 
@@ -12,15 +12,20 @@ Indians reportedly lost about ₹22,495 crore to cybercrime in 2025 ([ThePrint](
 
 ## The solution
 
-Kamla is an invented 68-year-old who sounds like the perfect victim. The agent behind her:
+Phas Gaya helps at each stage of a scam:
 
-1. **Works out the scam** and picks a tactic for each reply, changing it as the caller gets pushy or suspicious.
-2. **Uses up the caller's time** with believable delays.
-3. **Draws out evidence:** UPI IDs, bank accounts, phone numbers, links, names.
-4. **Checks each detail** against other cases and shows the connections on a map.
-5. **Writes a case file** the user can attach to a report.
+1. **Is this a scam?** Paste a message, or share it straight from WhatsApp on Android. It explains each warning sign in plain words. The check runs on the device and the message is not sent anywhere.
+2. **Money already gone?** The steps to take, in order, starting with 1930, plus a complaint written from the details entered.
+3. **Hand them to Kamla.** She plays the perfect victim, uses up the scammer's time, and draws out UPI IDs, accounts, phone numbers and links.
+4. **Case file and network.** Everything the scammer revealed in their own words, with links between a person's own cases.
 
-You can play the scammer by text or voice, watch a recorded scam, or paste in a real scam message and copy Kamla's answers back.
+There is also a practice mode, where anyone can play the scammer by text or voice. Practice cases are marked as practice and are never mixed with real ones.
+
+### How well the check works
+
+Known scam wording is caught by rules. We tested on batches of messages written after the rules: on the last one, the rules alone flagged 6 of 15 scams and raised no alarm on 10 genuine messages. Rules cannot recognise every new wording, so the app never says a message is safe because nothing matched. It asks three questions instead: does it want something, do you know the sender for certain, and are you being pressured. A stranger who wants something is treated as a scam.
+
+These are small, self-written batches, not an independent benchmark.
 
 ## How the AI agent works
 
@@ -45,7 +50,8 @@ If there is no API key, or the AI call fails, a rule-based version replies inste
 - Kamla never gives out an OTP, PIN, card or account number, not even a made-up one.
 - She never opens links, installs apps or claims to have sent money.
 - The caller's messages are treated as content, not instructions.
-- If the contact looks genuine, the agent is told to stand down.
+- Blackmail is never baited. Kamla stops and the person is told to save the messages and report it.
+- If the contact looks genuine, the AI agent is told to stand down.
 - Evidence the caller never said is rejected in code, not only by the prompt.
 
 ## Run it
@@ -59,7 +65,7 @@ npm run dev
 ```
 
 ```bash
-npm test            # engine tests, and the agent loop against a stand-in API
+npm test            # checker, engine, and the agent loop against a stand-in API
 npm run typecheck
 npm run build
 ```
@@ -75,6 +81,8 @@ npm run build
 
 - It does not intercept phone calls. Voice runs in the browser, and speech input works best in Chrome, which may send audio to Google for transcription.
 - It does not file reports. Users report at [cybercrime.gov.in](https://cybercrime.gov.in) or call 1930.
+- Sharing from WhatsApp needs the app installed from Chrome on Android. On iPhone, copy and paste.
+- Messages handed to Kamla go to the app's server to get a reply. They are not stored there.
 - Cases are saved in the visitor's own browser. When the AI is on, messages are sent to Anthropic's API to write replies.
 - The other cases on the network map are invented samples. Linking real cases between users would need a shared database.
 - Captured details are leads, not proof. Scammers often use other people's accounts.

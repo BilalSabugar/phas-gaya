@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { extract, groundedIn, inspectLink, merge } from "../lib/evidence";
-import { SAMPLE_CASES, matches, rings } from "../lib/network";
+import { SAMPLE_CASES, comparable, matches, rings } from "../lib/network";
 import { SCENARIOS } from "../lib/scenarios";
 import { runScripted } from "../lib/scripted";
 import type { Evidence, Message, TurnEvent } from "../lib/types";
@@ -60,4 +60,15 @@ for (const lang of ["hinglish", "english"] as const) for (const s of SCENARIOS) 
   assert.ok(closed);
   assert.ok(evidence.some((e) => e.kind === "upi") && evidence.some((e) => e.kind === "phone"));
   assert.ok(!replies.some((r) => /\d{4,}/.test(r.replace("4000", ""))), "never gives out a number");
+});
+test("real cases are never matched against samples or practice", () => {
+  const mk = (id: string, mode: "real" | "practice") => ({ id, mode, title: id, startedAt: 0, lang: "english" as const, messages: [], evidence: [], strategy: null, log: [], closed: true });
+  const all = [mk("r1", "real"), mk("r2", "real"), mk("p1", "practice")];
+  assert.deepEqual(comparable(all[0], all).map((c) => c.id), ["r2"]);
+  assert.ok(comparable(all[2], all).every((c) => c.id === "p1" || c.sample));
+});
+test("blackmail is never baited", () => {
+  const ev: TurnEvent[] = [];
+  runScripted({ id: "x", lang: "english", messages: [msg("I have your private video. Pay 20000 or I will send it to your family")], evidence: [], strategy: null, cases: [] }, [], (e) => ev.push(e));
+  assert.ok(ev.some((e) => e.type === "close")); assert.ok(!ev.some((e) => e.type === "reply"));
 });

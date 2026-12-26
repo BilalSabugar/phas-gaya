@@ -1,17 +1,18 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { merge } from "@/lib/evidence";
-import { SAMPLE_CASES, toNet } from "@/lib/network";
+import { SAMPLE_CASES, comparable, toNet } from "@/lib/network";
 import { SCENARIOS, type Scenario } from "@/lib/scenarios";
-import type { Case, Lang, TurnEvent } from "@/lib/types";
+import type { Case, Lang, Mode, TurnEvent } from "@/lib/types";
 import CaseFile from "./CaseFile";
 import Home from "./Home";
 import Live from "./Live";
 import NetworkMap from "./NetworkMap";
+import Rescue, { type Prefill } from "./Rescue";
 import { canSpeak, listen, silence, speak } from "./voice";
 
 export type CallState = "off" | "listening" | "thinking" | "speaking";
-type Tab = "trap" | "file" | "network";
+type Tab = "trap" | "help" | "file" | "network";
 const STORE = "phas-gaya.cases.v1";
 const uid = () => Math.random().toString(36).slice(2, 10);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -28,6 +29,8 @@ export default function App() {
   const [call, setCall] = useState<CallState>("off");
   const [reveal, setReveal] = useState(false);
   const [demo, setDemo] = useState(false);
+  const [shared, setShared] = useState("");
+  const [prefill, setPrefill] = useState<Prefill | null>(null);
   const ref = useRef<Case | null>(null);
   const casesRef = useRef<Case[]>([]);
   const run = useRef(0); // bumped to stop a running demo or call
@@ -37,6 +40,15 @@ export default function App() {
   useEffect(() => {
     try { const saved = JSON.parse(localStorage.getItem(STORE) ?? "[]"); if (Array.isArray(saved)) { casesRef.current = saved; setCases(saved); } } catch { /* start fresh */ }
     fetch("/api/status").then((r) => r.json()).then((d) => setAi(Boolean(d.ai))).catch(() => setAi(false));
+    // Text shared from another app is left in a cache by the service worker, so it never reaches the server.
+    void (async () => {
+      if (!("serviceWorker" in navigator)) return;
+      navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
+      if (!new URLSearchParams(location.search).has("shared") || !("caches" in window)) return;
+      history.replaceState(null, "", "/");
+      const box = await caches.open("shared"), hit = await box.match("/shared-text");
+      if (hit) { setShared(await hit.text()); await box.delete("/shared-text"); }
+    })();
     return () => { run.current++; silence(); };
   }, []);
 
@@ -70,7 +82,7 @@ export default function App() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: c.id, lang: c.lang, messages: c.messages.slice(-60), evidence: c.evidence, strategy: c.strategy,
-          cases: [...SAMPLE_CASES, ...casesRef.current.filter((x) => x.id !== c.id).slice(0, 25).map(toNet)],
+          cases: comparable(c, casesRef.current).slice(0, 40),
         }),
       });
       if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error ?? "Kamla couldn't be reached.");
@@ -107,16 +119,18 @@ export default function App() {
     return reply;
   }, [finish, save]);
 
-  const start = useCallback(() => {
+  const start = useCallback((mode: Mode) => {
     run.current++; silence();
-    save({ id: uid(), title: "New caller", startedAt: Date.now(), lang, messages: [], evidence: [], strategy: null, log: [], closed: false });
+    save({ id: uid(), mode, title: "New caller", startedAt: Date.now(), lang, messages: [], evidence: [], strategy: null, log: [], closed: false });
     setReveal(false); setError(""); setCall("off"); setDemo(false); setTab("trap"); window.scrollTo(0, 0);
   }, [lang, save]);
 
+  const handOver = async (text: string) => { await idle(); start("real"); await send(text); };
+  const help = (p: Prefill | null) => { hangUp(); setReveal(false); setPrefill(p); setTab("help"); window.scrollTo(0, 0); };
   const idle = async () => { while (busyRef.current) await wait(100); };
 
   const play = useCallback(async (s: Scenario) => {
-    await idle(); start(); setDemo(true);
+    await idle(); start("demo"); setDemo(true);
     const mine = run.current;
     for (const line of s.lines) {
       if (run.current !== mine) return;
@@ -160,23 +174,25 @@ export default function App() {
   };
 
   const real = cases.filter((c) => c.messages.length);
+  const genuine = real.filter((c) => c.mode === "real");
   return (
     <>
       <header className="top">
         <button className="brand" onClick={() => { hangUp(); ref.current = null; setCurrent(null); setReveal(false); setTab("trap"); }}>Phas Gaya</button>
         <nav aria-label="Main">
-          {([["trap", "Trap"], ["file", "Case file"], ["network", "Network"]] as [Tab, string][]).map(([k, label]) => (
-            <button key={k} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)}>{label}</button>
+          {([["trap", "Check"], ["help", "Money lost"], ["file", "Cases"], ["network", "Network"]] as [Tab, string][]).map(([k, label]) => (
+            <button key={k} aria-current={tab === k ? "page" : undefined} onClick={() => (k === "help" ? help(null) : setTab(k))}>{label}</button>
           ))}
         </nav>
       </header>
       {tab === "trap" && (current
         ? <Live c={current} busy={busy} error={error} sound={sound} call={call} demo={demo} reveal={reveal}
             onSend={send} onSound={setSpeaking} onCall={startCall} onHangUp={hangUp} onEnd={() => finish("Ended by you")}
-            onAgain={start} onFile={() => { setReveal(false); setTab("file"); }} onNetwork={() => { setReveal(false); setTab("network"); }} onCloseReveal={() => setReveal(false)} />
-        : <Home ai={ai} lang={lang} onLang={setLang} onStart={start} onPlay={play} scenarios={SCENARIOS} />)}
-      {tab === "file" && <CaseFile c={current?.messages.length ? current : null} cases={real} onOpen={(c) => open(c, "file")} onStart={start} onClear={removeAll} />}
-      {tab === "network" && <NetworkMap cases={[...real.map(toNet), ...SAMPLE_CASES]} currentId={current?.id} />}
+            onAgain={() => start(current.mode === "real" ? "real" : "practice")} onFile={() => { setReveal(false); setTab("file"); }} onNetwork={() => { setReveal(false); setTab("network"); }} onCloseReveal={() => setReveal(false)} />
+        : <Home ai={ai} lang={lang} onLang={setLang} shared={shared} onStart={() => start("practice")} onPlay={play} onHandOver={handOver} onLost={help} scenarios={SCENARIOS} />)}
+      {tab === "help" && <Rescue key={prefill?.key ?? "blank"} prefill={prefill} />}
+      {tab === "file" && <CaseFile c={current?.messages.length ? current : null} cases={real} onOpen={(c) => open(c, "file")} onStart={() => start("practice")} onLost={help} onClear={removeAll} />}
+      {tab === "network" && <NetworkMap genuine={genuine.length > 0} cases={genuine.length ? genuine.map(toNet) : [...real.map(toNet), ...SAMPLE_CASES]} currentId={current?.id} />}
     </>
   );
 }
