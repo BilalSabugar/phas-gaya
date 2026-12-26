@@ -1,0 +1,70 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
+import { runAgent } from "@/lib/agent";
+import { extract, merge } from "@/lib/evidence";
+import { runScripted } from "@/lib/scripted";
+import { KIND_LABEL, PHASE_LABEL, type EvidenceKind, type Phase, type TurnEvent } from "@/lib/types";
+
+export const maxDuration = 60;
+
+const kind = z.enum(Object.keys(KIND_LABEL) as [EvidenceKind, ...EvidenceKind[]]);
+const Body = z.object({
+  id: z.string().max(40),
+  lang: z.enum(["hinglish", "english"]),
+  messages: z.array(z.object({ id: z.string().max(40), from: z.enum(["scammer", "kamla"]), text: z.string().trim().min(1).max(1000), at: z.number() })).min(1).max(80),
+  evidence: z.array(z.object({ kind, value: z.string().max(300), quote: z.string().max(400), messageId: z.string().max(40), by: z.enum(["pattern", "agent"]) })).max(80),
+  strategy: z.object({ phase: z.enum(Object.keys(PHASE_LABEL) as [Phase, ...Phase[]]), scamType: z.string().max(80), tactic: z.string().max(200), reason: z.string().max(300), suspicion: z.number() }).nullable(),
+  cases: z.array(z.object({ id: z.string().max(40), title: z.string().max(100), ids: z.array(z.object({ kind, value: z.string().max(300) })).max(30) })).max(60),
+});
+
+// Best effort: each server instance keeps its own count. Set a spend limit on the key as well.
+const hits = new Map<string, number[]>();
+function limited(ip: string): boolean {
+  const now = Date.now();
+  if (hits.size > 5000) hits.clear();
+  const recent = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
+  recent.push(now);
+  hits.set(ip, recent);
+  return recent.length > 20;
+}
+
+export async function POST(req: Request) {
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
+  if (limited(ip)) return Response.json({ error: "Too many messages in a minute. Wait a moment and try again." }, { status: 429 });
+  const parsed = Body.safeParse(await req.json().catch(() => null));
+  if (!parsed.success || parsed.data.messages.at(-1)?.from !== "scammer")
+    return Response.json({ error: "That message could not be read. Keep it under 1,000 characters." }, { status: 400 });
+
+  const input = parsed.data;
+  const enc = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (e: TurnEvent) => { try { controller.enqueue(enc.encode(JSON.stringify(e) + "\n")); } catch { /* reader left */ } };
+      const fresh = merge(input.evidence, extract(input.messages.at(-1)!));
+      for (const item of fresh) {
+        send({ type: "evidence", item });
+        send({ type: "log", item: { at: Date.now(), tool: "Evidence saved", text: `${KIND_LABEL[item.kind]}: ${item.value}` } });
+      }
+      const full = { ...input, evidence: [...input.evidence, ...fresh] };
+      if (!process.env.ANTHROPIC_API_KEY) {
+        send({ type: "engine", engine: "scripted" });
+        runScripted(full, fresh, send);
+      } else {
+        let replied = false;
+        try {
+          send({ type: "engine", engine: "ai" });
+          await runAgent(full, (e) => { if (e.type === "reply") replied = true; send(e); });
+        } catch (err) {
+          const why = err instanceof Anthropic.APIError ? `${err.status ?? "network"} ${err.name}` : (err as Error).message;
+          console.error("[agent]", why);
+          if (!replied) {
+            send({ type: "engine", engine: "scripted", note: "The AI didn't answer, so a scripted reply was used." });
+            runScripted(full, fresh, send);
+          }
+        }
+      }
+      controller.close();
+    },
+  });
+  return new Response(stream, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" } });
+}

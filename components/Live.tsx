@@ -1,0 +1,107 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { KIND_LABEL, LINKING, PHASE_LABEL, type Case } from "@/lib/types";
+import type { CallState } from "./App";
+import { clock } from "./format";
+import Kamla from "./Kamla";
+import { canListen, canSpeak } from "./voice";
+
+const CALL_TEXT: Record<CallState, string> = { off: "", listening: "Listening to you", thinking: "Kamla is thinking", speaking: "Kamla is speaking" };
+
+export default function Live(p: {
+  c: Case; busy: boolean; error: string; sound: boolean; call: CallState; demo: boolean; reveal: boolean;
+  onSend: (t: string) => Promise<string | null>; onSound: (on: boolean) => void; onCall: () => void; onHangUp: () => void;
+  onEnd: () => void; onAgain: () => void; onFile: () => void; onNetwork: () => void; onCloseReveal: () => void;
+}) {
+  const { c } = p;
+  const [text, setText] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  const [copied, setCopied] = useState("");
+  const [voice, setVoice] = useState({ listen: false, speak: false });
+  const chat = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLOListElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => setVoice({ listen: canListen(), speak: canSpeak() }), []);
+  useEffect(() => { if (c.closed) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [c.closed]);
+  useEffect(() => { chat.current?.scrollTo({ top: chat.current.scrollHeight, behavior: "smooth" }); }, [c.messages.length, p.busy]);
+  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }); }, [c.log.length]);
+  useEffect(() => { const d = dialog.current; if (!d) return; if (p.reveal && !d.open) d.showModal(); if (!p.reveal && d.open) d.close(); }, [p.reveal]);
+
+  const first = c.messages[0]?.at;
+  const wasted = first ? clock((c.endedAt ?? Math.max(now, first)) - first) : "0:00";
+  const s = c.strategy;
+  const leads = c.evidence.filter((e) => LINKING.includes(e.kind)).length;
+  const submit = () => { if (!text.trim() || p.busy) return; void p.onSend(text); setText(""); };
+  const copy = async (id: string, t: string) => { try { await navigator.clipboard.writeText(t); setCopied(id); setTimeout(() => setCopied(""), 1500); } catch { setCopied(""); } };
+
+  return (
+    <main className="live">
+      <section className="phone" aria-label="Chat with Kamla">
+        <div className="phone-top">
+          <span className="avatar"><Kamla mood={p.busy ? "worried" : "calm"} /></span>
+          <div><strong>Kamla Aunty</strong><span>{p.busy ? "typing..." : c.closed ? "conversation over" : "online"}</span></div>
+          {voice.speak && <button className="chip" aria-pressed={p.sound} onClick={() => p.onSound(!p.sound)}>{p.sound ? "Voice on" : "Voice off"}</button>}
+        </div>
+        <div className="chat" ref={chat} aria-live="polite">
+          {!c.messages.length && <div className="empty"><p><strong>You are the scammer.</strong> Tell her the bank account is blocked. Say the police are coming. Ask for money.</p><p>Or paste a real scam message you received.</p></div>}
+          {c.messages.map((m) => (
+            <div key={m.id} className={`msg ${m.from}`}>
+              <p>{m.text}</p>
+              {m.from === "kamla" && !p.demo && <button onClick={() => copy(m.id, m.text)}>{copied === m.id ? "Copied" : "Copy reply"}</button>}
+            </div>
+          ))}
+          {p.busy && <div className="msg kamla dots" aria-label="Kamla is typing"><i /><i /><i /></div>}
+        </div>
+        {p.error && <p className="err" role="status">{p.error}</p>}
+        {c.closed ? (
+          <div className="bar"><button className="btn red" onClick={p.onAgain}>New caller</button><button className="btn ghost" onClick={p.onFile}>Open case file</button></div>
+        ) : p.demo ? (
+          <div className="bar"><span>Recorded caller, live Kamla</span><button className="btn ghost" onClick={p.onHangUp}>Take over as the scammer</button></div>
+        ) : p.call !== "off" ? (
+          <div className={`bar call ${p.call}`}><span className="pulse" /><span role="status">{CALL_TEXT[p.call]}</span><button className="btn red" onClick={p.onHangUp}>Hang up</button></div>
+        ) : (
+          <form className="bar" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+            <label htmlFor="say" className="sr">Message to Kamla</label>
+            <textarea id="say" rows={1} maxLength={1000} placeholder="Say something a scammer would say" value={text}
+              onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
+            <button className="btn red" disabled={p.busy || !text.trim()}>Send</button>
+            {voice.listen && <button type="button" className="btn ghost" onClick={p.onCall} disabled={p.busy}>Call her</button>}
+          </form>
+        )}
+      </section>
+
+      <section className="mind" aria-label="What the agent is doing">
+        <div className="mind-head">
+          <h2>Inside her head</h2>
+          <span className="engine">{c.engine === "ai" ? "AI agent" : c.engine === "scripted" ? "Scripted mode" : "Waiting"}</span>
+        </div>
+        <div className="figures">
+          <div><b>{wasted}</b><span>of their time used</span></div>
+          <div><b>{leads}</b><span>traceable detail{leads === 1 ? "" : "s"}</span></div>
+        </div>
+        <div className="plan">
+          <p className="phase">{s ? `${PHASE_LABEL[s.phase]}: ${s.tactic}` : "Waiting for the caller's first move"}</p>
+          <p>{s ? s.reason : "She works out the scam, picks a tactic, and changes it as the caller reacts."}</p>
+          <label className="meter"><span>Scammer&apos;s suspicion <b>{s?.suspicion ?? 0}%</b></span><meter min={0} max={100} low={40} high={70} optimum={0} value={s?.suspicion ?? 0} /></label>
+        </div>
+        <h3>Evidence captured</h3>
+        {c.evidence.length ? <ul className="ev">{c.evidence.map((e) => <li key={e.kind + e.value} className={LINKING.includes(e.kind) ? "lead" : ""}><span>{KIND_LABEL[e.kind]}</span><b>{e.value}</b></li>)}</ul>
+          : <p className="dim">Nothing yet. She is listening for payment IDs, numbers and links.</p>}
+        <h3>Actions</h3>
+        {c.log.length ? <ol className="log" ref={log}>{c.log.map((l, i) => <li key={i}><b>{l.tool}</b> {l.text}</li>)}</ol> : <p className="dim">Each step she takes will be listed here.</p>}
+        {!c.closed && c.messages.length > 0 && <button className="btn yellow" onClick={p.onEnd}>Reveal and close the case</button>}
+      </section>
+
+      <dialog ref={dialog} className="reveal" onClose={p.onCloseReveal} aria-labelledby="rev-h">
+        <Kamla mood="sly" />
+        <div>
+          <h2 id="rev-h">{c.engine === "ai" ? "Phas gaya! You were talking to an AI." : "Phas gaya! You were talking to a bot."}</h2>
+          <p>Kamla kept the caller busy for <b>{wasted}</b> and captured <b>{c.evidence.length} detail{c.evidence.length === 1 ? "" : "s"}</b>, {leads} of them traceable. They got nothing.</p>
+          <div className="row"><button className="btn red" onClick={p.onFile}>See the case file</button><button className="btn ghost" onClick={p.onNetwork}>See the network</button></div>
+          <button className="link" onClick={p.onAgain}>Start with a new caller</button>
+        </div>
+      </dialog>
+    </main>
+  );
+}
