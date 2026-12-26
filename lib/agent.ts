@@ -1,14 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { canonical, groundedIn, inspectLink, merge, validFormat } from "./evidence";
+import { MOVE_LABEL } from "./learn";
 import { matches } from "./network";
-import { KIND_LABEL, LINKING, PHASE_LABEL, type Evidence, type EvidenceKind, type Lang, type Message, type NetCase, type Strategy, type TurnEvent } from "./types";
+import { KIND_LABEL, LINKING, PHASE_LABEL, type Evidence, type EvidenceKind, type Lang, type Lessons, type Message, type NetCase, type Strategy, type TurnEvent } from "./types";
 
 const MODEL = process.env.KAMLA_MODEL || "claude-opus-5-6";
 const MAX_STEPS = 5;
 
 export interface TurnInput {
-  id: string; lang: Lang; messages: Message[]; evidence: Evidence[]; strategy: Strategy | null; cases: NetCase[];
+  id: string; lang: Lang; messages: Message[]; evidence: Evidence[]; strategy: Strategy | null; cases: NetCase[]; lessons?: Lessons;
 }
 
 const kinds = Object.keys(KIND_LABEL) as [EvidenceKind, ...EvidenceKind[]];
@@ -84,6 +85,7 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
 
   const have = new Set(evidence.map((e) => e.kind));
   const missing = LINKING.filter((k) => !have.has(k)).map((k) => KIND_LABEL[k]);
+  const L = input.lessons;
   const replies = input.messages.filter((m) => m.from === "kamla").length;
   const status = [
     LANG_NOTE[input.lang],
@@ -91,7 +93,9 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
     `Evidence held: ${evidence.map((e) => `${KIND_LABEL[e.kind]} ${JSON.stringify(e.value)}`).join("; ") || "none"}.`,
     `Still missing: ${missing.join(", ") || "nothing important"}.`,
     input.strategy ? `Your last plan: ${input.strategy.phase}, suspicion ${input.strategy.suspicion}.` : "This is the first message.",
-  ].join("\n");
+    L?.cases ? `Learned from ${L.cases} earlier case${L.cases > 1 ? "s" : ""}: ${L.phases.map((p) => `${p.phase} won a new detail ${p.won} of ${p.tries} times`).join("; ")}. Prefer what has worked when it fits this caller.` : "",
+    L?.next ? `Callers at this point usually move next to: ${MOVE_LABEL[L.next].toLowerCase()}. Prepare for it.` : "",
+  ].filter(Boolean).join("\n");
 
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [
     ...input.messages.map((m): Anthropic.Beta.Messages.BetaMessageParam => ({ role: m.from === "scammer" ? "user" : "assistant", content: m.text })),

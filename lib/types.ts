@@ -12,7 +12,7 @@ export const KIND_LABEL: Record<EvidenceKind, string> = {
   organisation: "Claimed organisation", reference: "Reference or ID", app: "App pushed",
 };
 
-export interface Message { id: string; from: "scammer" | "kamla"; text: string; at: number }
+export interface Message { id: string; from: "scammer" | "kamla"; text: string; at: number; /** Kamla's approach when she wrote this. */ phase?: Phase }
 export interface Evidence {
   kind: EvidenceKind; value: string; quote: string; messageId: string; by: "pattern" | "agent";
 }
@@ -27,10 +27,19 @@ export interface Strategy {
   suspicion: number;
 }
 export interface LogItem { at: number; tool: string; text: string }
+export type Move = "claim" | "reward" | "threat" | "rush" | "secret" | "money" | "payto" | "code" | "app" | "link" | "doubt" | "leave";
+/** What earlier cases taught, sent with each turn. Counts and Kamla's own lines only. */
+export interface Lessons {
+  cases: number; next: Move | null;
+  lines: { text: string; tries: number; won: number; kept: number }[];
+  phases: { phase: Phase; tries: number; won: number; kept: number }[];
+}
 /** Only 'real' cases came from an actual scammer. */
 export type Mode = "real" | "practice" | "demo";
 export interface Case {
   mode?: Mode;
+  /** The person has said this really was a scam (true) or not (false). */
+  confirmed?: boolean;
   id: string; title: string; startedAt: number; endedAt?: number; lang: Lang;
   messages: Message[]; evidence: Evidence[]; strategy: Strategy | null; log: LogItem[];
   closed: boolean; closeReason?: string; engine?: "ai" | "scripted"; sample?: boolean;

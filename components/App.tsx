@@ -1,18 +1,21 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { merge } from "@/lib/evidence";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { check } from "@/lib/check";
+import { extract, merge } from "@/lib/evidence";
+import { lessons, memory } from "@/lib/learn";
 import { SAMPLE_CASES, comparable, toNet } from "@/lib/network";
 import { SCENARIOS, type Scenario } from "@/lib/scenarios";
 import type { Case, Lang, Mode, TurnEvent } from "@/lib/types";
 import CaseFile from "./CaseFile";
 import Home from "./Home";
+import Learned from "./Learned";
 import Live from "./Live";
 import NetworkMap from "./NetworkMap";
 import Rescue, { type Prefill } from "./Rescue";
 import { canSpeak, listen, silence, speak } from "./voice";
 
 export type CallState = "off" | "listening" | "thinking" | "speaking";
-type Tab = "trap" | "help" | "file" | "network";
+type Tab = "trap" | "help" | "file" | "network" | "learned";
 const STORE = "phas-gaya.cases.v1";
 const uid = () => Math.random().toString(36).slice(2, 10);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -54,10 +57,15 @@ export default function App() {
 
   const save = useCallback((c: Case) => {
     ref.current = c; setCurrent(c);
-    casesRef.current = [c, ...casesRef.current.filter((x) => x.id !== c.id)].slice(0, 30);
+    casesRef.current = [c, ...casesRef.current.filter((x) => x.id !== c.id)].slice(0, 100);
     setCases(casesRef.current);
     try { localStorage.setItem(STORE, JSON.stringify(casesRef.current)); } catch { /* storage full or blocked */ }
   }, []);
+
+  const keep = (list: Case[]) => {
+    casesRef.current = list.slice(0, 100); setCases(casesRef.current);
+    try { localStorage.setItem(STORE, JSON.stringify(casesRef.current)); } catch { /* storage full or blocked */ }
+  };
 
   const finish = useCallback((reason: string) => {
     const c = ref.current;
@@ -82,7 +90,7 @@ export default function App() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: c.id, lang: c.lang, messages: c.messages.slice(-60), evidence: c.evidence, strategy: c.strategy,
-          cases: comparable(c, casesRef.current).slice(0, 40),
+          cases: comparable(c, casesRef.current).slice(0, 40), lessons: lessons(casesRef.current, c),
         }),
       });
       if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error ?? "Kamla couldn't be reached.");
@@ -100,7 +108,7 @@ export default function App() {
           if (now.engine === "scripted") await wait(1100); // reads as typing, not an instant answer
           if (!live()) return;
           reply = e.text;
-          save({ ...ref.current!, messages: [...ref.current!.messages, { id: uid(), from: "kamla", text: e.text, at: Date.now() }] });
+          save({ ...ref.current!, messages: [...ref.current!.messages, { id: uid(), from: "kamla", text: e.text, at: Date.now(), phase: ref.current!.strategy?.phase }] });
         }
       };
       for (;;) {
@@ -126,6 +134,16 @@ export default function App() {
   }, [lang, save]);
 
   const handOver = async (text: string) => { await idle(); start("real"); await send(text); };
+  const remember = (text: string) => {
+    const at = Date.now(), m = { id: uid(), from: "scammer" as const, text: text.slice(0, 1000), at }, type = check(text).type;
+    const c: Case = { id: uid(), mode: "real", confirmed: true, title: type === "Not clear yet" ? "Scam you reported" : type, startedAt: at, endedAt: at, lang, messages: [m], evidence: extract(m), strategy: null, log: [], closed: true, closeReason: "Remembered from the checker" };
+    keep([c, ...casesRef.current]);
+  };
+  const confirmCase = (id: string, yes: boolean) => {
+    const mark = (c: Case): Case => ({ ...c, confirmed: yes, title: yes && c.title === "Not clear yet" ? "Scam you reported" : c.title });
+    keep(casesRef.current.map((c) => (c.id === id ? mark(c) : c)));
+    if (ref.current?.id === id) { ref.current = mark(ref.current); setCurrent(ref.current); }
+  };
   const help = (p: Prefill | null) => { hangUp(); setReveal(false); setPrefill(p); setTab("help"); window.scrollTo(0, 0); };
   const idle = async () => { while (busyRef.current) await wait(100); };
 
@@ -174,24 +192,26 @@ export default function App() {
   };
 
   const real = cases.filter((c) => c.messages.length);
+  const mem = useMemo(() => memory(cases), [cases]);
   const genuine = real.filter((c) => c.mode === "real");
   return (
     <>
       <header className="top">
         <button className="brand" onClick={() => { hangUp(); ref.current = null; setCurrent(null); setReveal(false); setTab("trap"); }}>Phas Gaya</button>
         <nav aria-label="Main">
-          {([["trap", "Check"], ["help", "Money lost"], ["file", "Cases"], ["network", "Network"]] as [Tab, string][]).map(([k, label]) => (
+          {([["trap", "Check"], ["help", "Money lost"], ["file", "Cases"], ["network", "Network"], ["learned", "Learned"]] as [Tab, string][]).map(([k, label]) => (
             <button key={k} aria-current={tab === k ? "page" : undefined} onClick={() => (k === "help" ? help(null) : setTab(k))}>{label}</button>
           ))}
         </nav>
       </header>
       {tab === "trap" && (current
-        ? <Live c={current} busy={busy} error={error} sound={sound} call={call} demo={demo} reveal={reveal}
+        ? <Live c={current} lessons={lessons(cases, current)} onConfirm={(yes) => confirmCase(current.id, yes)} busy={busy} error={error} sound={sound} call={call} demo={demo} reveal={reveal}
             onSend={send} onSound={setSpeaking} onCall={startCall} onHangUp={hangUp} onEnd={() => finish("Ended by you")}
             onAgain={() => start(current.mode === "real" ? "real" : "practice")} onFile={() => { setReveal(false); setTab("file"); }} onNetwork={() => { setReveal(false); setTab("network"); }} onCloseReveal={() => setReveal(false)} />
-        : <Home ai={ai} lang={lang} onLang={setLang} shared={shared} onStart={() => start("practice")} onPlay={play} onHandOver={handOver} onLost={help} scenarios={SCENARIOS} />)}
+        : <Home ai={ai} lang={lang} onLang={setLang} shared={shared} memory={mem} onRemember={remember} onStart={() => start("practice")} onPlay={play} onHandOver={handOver} onLost={help} scenarios={SCENARIOS} />)}
       {tab === "help" && <Rescue key={prefill?.key ?? "blank"} prefill={prefill} />}
       {tab === "file" && <CaseFile c={current?.messages.length ? current : null} cases={real} onOpen={(c) => open(c, "file")} onStart={() => start("practice")} onLost={help} onClear={removeAll} />}
+      {tab === "learned" && <Learned cases={real} onConfirm={confirmCase} onStart={() => start("practice")} />}
       {tab === "network" && <NetworkMap genuine={genuine.length > 0} cases={genuine.length ? genuine.map(toNet) : [...real.map(toNet), ...SAMPLE_CASES]} currentId={current?.id} />}
     </>
   );

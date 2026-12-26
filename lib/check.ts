@@ -1,4 +1,5 @@
 import { extract, inspectLink } from "./evidence";
+import { recall, type Memory } from "./learn";
 import type { Evidence } from "./types";
 
 export type Verdict = "scam" | "careful" | "unclear";
@@ -97,7 +98,7 @@ const stripWarnings = (t: string) =>
    .replace(/[^.!?\n]*\b(?:otp|pin|cvv|password|code)\b[^.!?\n]{0,40}\b(?:do not|don'?t|never|na|nahi|mat)\b[^.!?\n]{0,15}\b(?:share|disclose|batay\w*|batao)\b[^.!?\n]*/gi, " ")
    .replace(/[^.!?\n]*\bnever (?:ask|call)s?\b[^.!?\n]*/gi, " ");
 
-export function check(raw: string): CheckResult {
+export function check(raw: string, learned?: Memory): CheckResult {
   const text = raw.slice(0, 5000);
   const body = stripWarnings(text);
   const signals: Signal[] = [];
@@ -129,6 +130,13 @@ export function check(raw: string): CheckResult {
   const phone = details.find((d) => d.kind === "phone");
   if (official && phone && /\b(?:call|contact|sampark|phone)\b|संपर्क|कॉल/i.test(body) && signals.some((s) => s.id === "cutoff"))
     signals.push({ id: "callback", type: "Fake helpline", weight: 2, title: "It gives its own number to call", why: "Use the number on your bill, card or the company's app, not the one in the message.", quote: phone.value });
+
+  if (learned) {
+    const on = (at: number) => new Date(at).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    const { id, script } = recall(text, learned);
+    if (id) signals.push({ id: "known", type: id.title, weight: 6, title: "You've met this one before", why: `The same ${id.kind === "link" ? "website" : "contact or payment detail"} appeared in a scam you confirmed on ${on(id.at)}.`, quote: id.value });
+    if (script) signals.push({ id: "script", type: script.title, weight: 5, title: "It follows a script you've seen before", why: `The wording closely matches a scam you confirmed on ${on(script.at)}.` });
+  }
 
   signals.sort((a, b) => b.weight - a.weight);
   const score = signals.reduce((n, s) => n + s.weight, 0);

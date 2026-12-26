@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { VERDICT_TEXT, check, judge, shareText, type Answers, type CheckResult } from "@/lib/check";
+import type { Memory } from "@/lib/learn";
 import type { Prefill } from "./Rescue";
 
 const EXAMPLES = [
@@ -16,13 +17,14 @@ const QUESTIONS: [keyof Answers, string][] = [
 ];
 const NONE: Answers = { asks: null, unknown: null, pressure: null };
 
-export default function Checker({ shared, onHandOver, onLost }: { shared: string; onHandOver: (t: string) => void; onLost: (p: Prefill | null) => void }) {
+export default function Checker({ shared, memory, onRemember, onHandOver, onLost }: { shared: string; memory: Memory; onRemember: (t: string) => void; onHandOver: (t: string) => void; onLost: (p: Prefill | null) => void }) {
   const [text, setText] = useState("");
   const [done, setDone] = useState<{ text: string; r: CheckResult } | null>(null);
   const [ans, setAns] = useState<Answers>(NONE);
+  const [kept, setKept] = useState(false);
   const [note, setNote] = useState("");
   const result = useRef<HTMLDivElement>(null);
-  const run = (t: string) => { if (!t.trim()) return; const c = check(t); setText(t); setDone({ text: t, r: c }); setAns({ ...NONE, asks: c.asks ? true : null }); setNote(""); };
+  const run = (t: string) => { if (!t.trim()) return; const c = check(t, memory); setText(t); setKept(false); setDone({ text: t, r: c }); setAns({ ...NONE, asks: c.asks ? true : null }); setNote(""); };
   useEffect(() => { if (shared) run(shared); }, [shared]);
   useEffect(() => { if (done) { result.current?.focus({ preventScroll: true }); result.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); } }, [done]);
 
@@ -55,8 +57,10 @@ export default function Checker({ shared, onHandOver, onLost }: { shared: string
           <div className="row">
             {v !== "unclear" && !r.blackmail && <button className="btn yellow" onClick={() => onHandOver(done.text.slice(0, 1000))}>Let Kamla deal with them</button>}
             {r.verdict !== "unclear" && <button className="btn ghost" onClick={() => warn(r)}>Warn my family</button>}
+            <button className="btn ghost" disabled={kept} onClick={() => { onRemember(done.text); setKept(true); }}>{kept ? "Remembered" : "Remember this scam"}</button>
             <button className="btn ghost" onClick={() => onLost({ key: String(Date.now()), story: `I received this message: "${done.text.slice(0, 600)}"`, to: pay })}>I already paid</button>
           </div>
+          {kept && <p role="status"><b>Learned.</b> If this script, number or link comes back, it will be flagged straight away. You can undo this under Learned.</p>}
           <p className="small">{r.verdict === "unclear" ? "The word check only knows common scams and misses many new ones, so trust the questions more." : <>Nothing lost? Report the sender on <a href="https://sancharsaathi.gov.in/sfc/" target="_blank" rel="noreferrer">Sanchar Saathi</a>. </>}{pay && <> You can look up the number or UPI ID under Check Suspect on <a href="https://cybercrime.gov.in" target="_blank" rel="noreferrer">cybercrime.gov.in</a>. A clean result there isn&apos;t proof either.</>}</p>
         </div>
       )}

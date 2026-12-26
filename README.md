@@ -19,6 +19,8 @@ Phas Gaya helps at each stage of a scam:
 3. **Hand them to Kamla.** She plays the perfect victim, uses up the scammer's time, and draws out UPI IDs, accounts, phone numbers and links.
 4. **Case file and network.** Everything the scammer revealed in their own words, with links between a person's own cases.
 
+5. **Learn from every scammer.** Kamla studies how each one behaves and uses it on the next. See below.
+
 There is also a practice mode, where anyone can play the scammer by text or voice. Practice cases are marked as practice and are never mixed with real ones.
 
 ### How well the check works
@@ -26,6 +28,23 @@ There is also a practice mode, where anyone can play the scammer by text or voic
 Known scam wording is caught by rules. We tested on batches of messages written after the rules: on the last one, the rules alone flagged 6 of 15 scams and raised no alarm on 10 genuine messages. Rules cannot recognise every new wording, so the app never says a message is safe because nothing matched. It asks three questions instead: does it want something, do you know the sender for certain, and are you being pressured. A stranger who wants something is treated as a scam.
 
 These are small, self-written batches, not an independent benchmark.
+
+## How it learns
+
+Each conversation is broken down into the scammer's moves, such as claiming to be official, threatening, rushing, or giving a place to pay. The case file shows that path and which of Kamla's replies made them reveal a detail. This is used in three ways:
+
+- **The checker** remembers the numbers, accounts, links and wording of confirmed scams, and flags them when they return, even with the names and amounts changed.
+- **Kamla's replies** are ranked by what drew out new details before. In AI mode, the agent is told which approaches have worked.
+- **Her next step** takes account of the move that usually follows the scammer's latest one.
+
+Safeguards against learning the wrong thing:
+
+- Real cases teach nothing until the person confirms they were scams, and any case can be forgotten.
+- Practice runs only improve practice replies. They never affect the checker or real cases.
+- Government sites, major platforms and toll-free helplines are never remembered as bad, because scammers often quote them.
+- Lessons stay in the person's own browser. They are not shared between users.
+
+We taught it 9 scams that the rules had missed. It then caught 9 of 9 altered copies, up from 0, and raised no alarm on 9 genuine look-alikes. It caught 0 of 9 that were completely reworded. We wrote these messages ourselves, so this is a small check and not a benchmark. The learning is counting and matching, not a trained model.
 
 ## How the AI agent works
 

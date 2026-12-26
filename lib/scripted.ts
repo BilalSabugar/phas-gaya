@@ -1,6 +1,7 @@
 import type { TurnInput } from "./agent";
 import { check } from "./check";
 import { inspectLink } from "./evidence";
+import { value } from "./learn";
 import { matches } from "./network";
 import { KIND_LABEL, LINKING, type Evidence, type Lang, type Strategy, type TurnEvent } from "./types";
 
@@ -95,7 +96,13 @@ export function runScripted(input: TurnInput, fresh: Evidence[], emit: (e: TurnE
 
   const used = new Set(input.messages.filter((m) => m.from === "kamla").map((m) => m.text));
   const bank = LINES[input.lang];
-  const reply = [...bank[intent], ...bank.other, ...bank.accused].find((l) => !used.has(l)) ?? bank.other[callers.length % bank.other.length];
+  // Lines that worked on earlier callers go first. Untried lines keep a fair chance.
+  const past = new Map(input.lessons?.lines.map((l) => [l.text, l]));
+  const rank = (l: string) => value(past.get(l) ?? { tries: 0, won: 0, kept: 0 });
+  const own = bank[intent].map((l, i) => ({ l, i })).sort((a, b) => rank(b.l) - rank(a.l) || a.i - b.i).map((x) => x.l);
+  const reply = [...own, ...bank.other, ...bank.accused].find((l) => !used.has(l)) ?? bank.other[callers.length % bank.other.length];
+  const why = past.get(reply);
+  if (why?.won) log("Learned", `This reply won a new detail ${why.won} of ${why.tries} time${why.tries > 1 ? "s" : ""} before`);
   if (intent === "leaving") emit({ type: "close", reason: "The caller gave up and left" });
   emit({ type: "reply", text: reply });
 }

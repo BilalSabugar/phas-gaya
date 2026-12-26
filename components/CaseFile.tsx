@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { inspectLink } from "@/lib/evidence";
 import { comparable, matches } from "@/lib/network";
+import { MOVE_LABEL, profile } from "@/lib/learn";
 import { KIND_LABEL, LINKING, type Case } from "@/lib/types";
 import { clock, dateTime, time } from "./format";
 import type { Prefill } from "./Rescue";
@@ -26,6 +27,7 @@ export default function CaseFile({ c, cases, onOpen, onStart, onLost, onClear }:
   const linked = c.evidence.filter((e) => LINKING.includes(e.kind)).flatMap((e) => matches(e.kind, e.value, others, c.id).map((m) => ({ e, m })));
   const start = c.messages[0].at, end = c.endedAt ?? c.messages.at(-1)!.at;
   const real = c.mode === "real";
+  const act = profile(c);
   const payTo = c.evidence.filter((e) => ["upi", "bank_account", "phone"].includes(e.kind)).map((e) => `${KIND_LABEL[e.kind]} ${e.value}`).join(", ");
   const ref = `PG-${c.id.toUpperCase()}`;
 
@@ -56,6 +58,9 @@ export default function CaseFile({ c, cases, onOpen, onStart, onLost, onClear }:
           {c.evidence.map((e) => { const w = e.kind === "link" ? inspectLink(e.value).warnings : []; return (
             <tr key={e.kind + e.value}><td>{KIND_LABEL[e.kind]}</td><td><b>{e.value}</b>{w.length > 0 && <small>{w.join(", ")}</small>}</td><td>&ldquo;{e.quote}&rdquo;</td></tr>); })}
         </tbody></table></div> : <p>The caller did not reveal any details.</p>}
+        {act.path.length > 0 && <><h2>How the caller behaved</h2>
+          <ol className="path">{act.path.map((s, i) => <li key={i}><b>{MOVE_LABEL[s.move]}</b><span>message {s.n}</span></li>)}</ol>
+          {act.wonAfter.map((w, i) => <p key={i}>Gave up {w.kinds.map((k) => KIND_LABEL[k].replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())).join(" and ")} after Kamla said: &ldquo;{w.reply}&rdquo;</p>)}</>}
         <h2>Links to other cases</h2>
         {linked.length ? <ul>{linked.map(({ e, m }) => <li key={e.value + m.id}><b>{e.value}</b> also appears in {m.title}{m.sample ? " (sample data)" : ""}</li>)}</ul> : <p>None of these details appear in another saved case.</p>}
         <h2>Report it</h2>

@@ -1,11 +1,12 @@
 import type { Scenario } from "@/lib/scenarios";
+import type { Memory } from "@/lib/learn";
 import type { Lang } from "@/lib/types";
 import Checker from "./Checker";
 import Kamla from "./Kamla";
 import type { Prefill } from "./Rescue";
 
-export default function Home({ ai, lang, shared, onLang, onStart, onPlay, onHandOver, onLost, scenarios }: {
-  ai: boolean | null; lang: Lang; shared: string; onLang: (l: Lang) => void; onStart: () => void; onPlay: (s: Scenario) => void;
+export default function Home({ ai, lang, shared, memory, onRemember, onLang, onStart, onPlay, onHandOver, onLost, scenarios }: {
+  ai: boolean | null; lang: Lang; shared: string; memory: Memory; onRemember: (t: string) => void; onLang: (l: Lang) => void; onStart: () => void; onPlay: (s: Scenario) => void;
   onHandOver: (t: string) => void; onLost: (p: Prefill | null) => void; scenarios: Scenario[];
 }) {
   return (
@@ -16,7 +17,7 @@ export default function Home({ ai, lang, shared, onLang, onStart, onPlay, onHand
         </svg>
         <div className="hero-text">
           <h1>Is it a scam? Ask Kamla aunty.</h1>
-          <Checker shared={shared} onHandOver={onHandOver} onLost={onLost} />
+          <Checker shared={shared} memory={memory} onRemember={onRemember} onHandOver={onHandOver} onLost={onLost} />
         </div>
         <div className="hero-art"><Kamla mood="sly" /><span className="plate">Kamla Aunty, 68</span></div>
       </section>

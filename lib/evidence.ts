@@ -64,6 +64,7 @@ export function extract(message: Message): Evidence[] {
     const d = run.replace(/\D/g, "");
     const before = whole.slice(Math.max(0, offset - 28), offset);
     const accountTalk = /(account|a\/c|\bac\b|khata|acc)[^|]*$/i.test(before);
+    if (/^(?:1800|1860)\d{6,7}$/.test(d)) return " | "; // toll-free helpline, not a private number
     if (accountTalk && d.length >= 9 && d.length <= 18) add("bank_account", d);
     else if (d.length === 10 || (d.length === 12 && d.startsWith("91")) || (d.length === 11 && d.startsWith("0"))) add("phone", d);
     else if (d.length >= 11 && d.length <= 18) add("bank_account", d);

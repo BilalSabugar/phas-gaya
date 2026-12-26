@@ -2,8 +2,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { runAgent } from "@/lib/agent";
 import { extract, merge } from "@/lib/evidence";
+import { MOVE_LABEL } from "@/lib/learn";
 import { runScripted } from "@/lib/scripted";
-import { KIND_LABEL, PHASE_LABEL, type EvidenceKind, type Phase, type TurnEvent } from "@/lib/types";
+import { KIND_LABEL, PHASE_LABEL, type EvidenceKind, type Move, type Phase, type TurnEvent } from "@/lib/types";
 
 export const maxDuration = 60;
 
@@ -15,6 +16,12 @@ const Body = z.object({
   evidence: z.array(z.object({ kind, value: z.string().max(300), quote: z.string().max(400), messageId: z.string().max(40), by: z.enum(["pattern", "agent"]) })).max(80),
   strategy: z.object({ phase: z.enum(Object.keys(PHASE_LABEL) as [Phase, ...Phase[]]), scamType: z.string().max(80), tactic: z.string().max(200), reason: z.string().max(300), suspicion: z.number() }).nullable(),
   cases: z.array(z.object({ id: z.string().max(40), title: z.string().max(100), ids: z.array(z.object({ kind, value: z.string().max(300) })).max(30) })).max(60),
+  lessons: z.object({
+    cases: z.number().int().min(0).max(1000),
+    next: z.enum(Object.keys(MOVE_LABEL) as [Move, ...Move[]]).nullable(),
+    lines: z.array(z.object({ text: z.string().max(1000), tries: z.number().int().min(0), won: z.number().int().min(0), kept: z.number().int().min(0) })).max(40),
+    phases: z.array(z.object({ phase: z.enum(Object.keys(PHASE_LABEL) as [Phase, ...Phase[]]), tries: z.number().int().min(0), won: z.number().int().min(0), kept: z.number().int().min(0) })).max(10),
+  }).optional(),
 });
 
 // Best effort: each server instance keeps its own count. Set a spend limit on the key as well.

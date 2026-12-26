@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { KIND_LABEL, LINKING, PHASE_LABEL, type Case } from "@/lib/types";
+import { MOVE_LABEL } from "@/lib/learn";
+import { KIND_LABEL, LINKING, PHASE_LABEL, type Case, type Lessons } from "@/lib/types";
 import type { CallState } from "./App";
 import { clock } from "./format";
 import Kamla from "./Kamla";
@@ -9,7 +10,7 @@ import { canListen, canSpeak } from "./voice";
 const CALL_TEXT: Record<CallState, string> = { off: "", listening: "Listening to you", thinking: "Kamla is thinking", speaking: "Kamla is speaking" };
 
 export default function Live(p: {
-  c: Case; busy: boolean; error: string; sound: boolean; call: CallState; demo: boolean; reveal: boolean;
+  c: Case; lessons: Lessons; onConfirm: (yes: boolean) => void; busy: boolean; error: string; sound: boolean; call: CallState; demo: boolean; reveal: boolean;
   onSend: (t: string) => Promise<string | null>; onSound: (on: boolean) => void; onCall: () => void; onHangUp: () => void;
   onEnd: () => void; onAgain: () => void; onFile: () => void; onNetwork: () => void; onCloseReveal: () => void;
 }) {
@@ -86,6 +87,7 @@ export default function Live(p: {
           <p className="phase">{s ? `${PHASE_LABEL[s.phase]}: ${s.tactic}` : "Waiting for the caller's first move"}</p>
           <p>{s ? s.reason : "She works out the scam, picks a tactic, and changes it as the caller reacts."}</p>
           <label className="meter"><span>Scammer&apos;s suspicion <b>{s?.suspicion ?? 0}%</b></span><meter min={0} max={100} low={40} high={70} optimum={0} value={s?.suspicion ?? 0} /></label>
+          {!c.closed && p.lessons.next && <p className="next">Likely next move: <b>{MOVE_LABEL[p.lessons.next].toLowerCase()}</b></p>}
         </div>
         <h3>Evidence captured</h3>
         {c.evidence.length ? <ul className="ev">{c.evidence.map((e) => <li key={e.kind + e.value} className={LINKING.includes(e.kind) ? "lead" : ""}><span>{KIND_LABEL[e.kind]}</span><b>{e.value}</b></li>)}</ul>
@@ -100,6 +102,7 @@ export default function Live(p: {
         <div>
           <h2 id="rev-h">{c.strategy?.phase === "stand_down" ? "Kamla has stopped here." : real ? "Phas gaya! Case closed." : c.engine === "ai" ? "Phas gaya! You were talking to an AI." : "Phas gaya! You were talking to a bot."}</h2>
           {c.strategy?.phase === "stand_down" ? <p>{c.closeReason}.</p> : <p>Kamla kept the caller busy for <b>{wasted}</b> and captured <b>{c.evidence.length} detail{c.evidence.length === 1 ? "" : "s"}</b>, {leads} of them traceable.{real ? " Block them now and report what you have." : " They got nothing."}</p>}
+          {real && (c.confirmed === undefined ? <div className="ask"><b>Was this really a scam?</b><div className="row"><button className="btn yellow" onClick={() => p.onConfirm(true)}>Yes, learn from it</button><button className="btn ghost" onClick={() => p.onConfirm(false)}>No</button></div></div> : <p role="status">{c.confirmed ? "Learned. If they return, the checker will know them." : "Understood. Nothing was learned from this one."}</p>)}
           <div className="row"><button className="btn red" onClick={p.onFile}>See the case file</button><button className="btn ghost" onClick={p.onNetwork}>See the network</button></div>
           <button className="link" onClick={p.onAgain}>Start with a new caller</button>
         </div>
