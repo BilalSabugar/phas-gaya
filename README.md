@@ -4,6 +4,8 @@
 
 *Phas gaya* is Hindi for "got trapped".
 
+**Try it live: [phas-gaya.vercel.app](https://phas-gaya.vercel.app)**
+
 > **Current status:** the public demo runs in scripted mode, where written rules choose Kamla's replies and tactics. The Claude agent described below is in the code and tested against a stand-in API, but has not yet been tested with the live service. Adding an API key switches it on.
 
 ## The problem
@@ -18,7 +20,6 @@ Phas Gaya helps at each stage of a scam:
 2. **Money already gone?** The steps to take, in order, starting with 1930, plus a complaint written from the details entered.
 3. **Hand them to Kamla.** She plays the perfect victim, uses up the scammer's time, and draws out UPI IDs, accounts, phone numbers and links.
 4. **Case file and network.** Everything the scammer revealed in their own words, with links between a person's own cases.
-
 5. **Learn from every scammer.** Kamla studies how each one behaves and uses it on the next. See below.
 
 There is also a practice mode, where anyone can play the scammer by text or voice. Practice cases are marked as practice and are never mixed with real ones.
