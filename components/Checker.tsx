@@ -17,7 +17,7 @@ const QUESTIONS: [keyof Answers, string][] = [
 ];
 const NONE: Answers = { asks: null, unknown: null, pressure: null };
 
-export default function Checker({ shared, memory, onRemember, onHandOver, onLost }: { shared: string; memory: Memory; onRemember: (t: string) => void; onHandOver: (t: string) => void; onLost: (p: Prefill | null) => void }) {
+export default function Checker({ ai, shared, memory, onRemember, onHandOver, onLost }: { ai: boolean | null; shared: string; memory: Memory; onRemember: (t: string) => void; onHandOver: (t: string) => void; onLost: (p: Prefill | null) => void }) {
   const [text, setText] = useState("");
   const [done, setDone] = useState<{ text: string; r: CheckResult } | null>(null);
   const [ans, setAns] = useState<Answers>(NONE);
@@ -61,6 +61,7 @@ export default function Checker({ shared, memory, onRemember, onHandOver, onLost
             <button className="btn ghost" onClick={() => onLost({ key: String(Date.now()), story: `I received this message: "${done.text.slice(0, 600)}"`, to: pay })}>I already paid</button>
           </div>
           {kept && <p role="status"><b>Learned.</b> If this script, number or link comes back, it will be flagged straight away. You can undo this under Learned.</p>}
+          {ai && v !== "unclear" && !r.blackmail && <p className="small">If you hand this to Kamla, the conversation goes to Google Gemini, which writes her replies. Google may use it to improve its products, so take out your own name, number and account details first.</p>}
           <p className="small">{r.verdict === "unclear" ? "The word check only knows common scams and misses many new ones, so trust the questions more." : <>Nothing lost? Report the sender on <a href="https://sancharsaathi.gov.in/sfc/" target="_blank" rel="noreferrer">Sanchar Saathi</a>. </>}{pay && <> You can look up the number or UPI ID under Check Suspect on <a href="https://cybercrime.gov.in" target="_blank" rel="noreferrer">cybercrime.gov.in</a>. A clean result there isn&apos;t proof either.</>}</p>
         </div>
       )}

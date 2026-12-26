@@ -1,11 +1,10 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
+import { callGemini, type Content } from "./gemini";
 import { canonical, groundedIn, inspectLink, merge, validFormat } from "./evidence";
 import { MOVE_LABEL } from "./learn";
 import { matches } from "./network";
 import { KIND_LABEL, LINKING, PHASE_LABEL, type Evidence, type EvidenceKind, type Lang, type Lessons, type Message, type NetCase, type Strategy, type TurnEvent } from "./types";
 
-const MODEL = process.env.KAMLA_MODEL || "claude-opus-5-6";
 const MAX_STEPS = 5;
 
 export interface TurnInput {
@@ -45,8 +44,9 @@ const descriptions: Record<ToolName, string> = {
 };
 
 const tools = (Object.keys(schemas) as ToolName[]).map((name) => {
-  const { $schema: _drop, ...input_schema } = z.toJSONSchema(schemas[name]) as Record<string, unknown>;
-  return { name, description: descriptions[name], strict: true, input_schema: input_schema as Anthropic.Beta.Messages.BetaTool.InputSchema };
+  // Gemini accepts a subset of JSON Schema. Inputs are checked again with zod before a tool runs.
+  const { $schema: _s, additionalProperties: _a, ...parameters } = z.toJSONSchema(schemas[name]) as Record<string, unknown>;
+  return { name, description: descriptions[name], parameters };
 });
 
 const SYSTEM = `You run a scam-baiting service in India. When a suspected scammer contacts one of our users, the user hands the conversation to you. You reply as Kamla, an invented character, for two purposes: use up the scammer's time so they have less for real victims, and get them to reveal details that investigators can act on.
@@ -79,7 +79,7 @@ const LANG_NOTE: Record<Lang, string> = {
 };
 
 export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): Promise<void> {
-  const client = new Anthropic({ timeout: 40_000, maxRetries: 1 });
+  const signal = AbortSignal.timeout(45_000); // leaves time for the scripted fallback
   const evidence = [...input.evidence];
   const log = (tool: string, text: string) => emit({ type: "log", item: { at: Date.now(), tool, text } });
 
@@ -97,10 +97,8 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
     L?.next ? `Callers at this point usually move next to: ${MOVE_LABEL[L.next].toLowerCase()}. Prepare for it.` : "",
   ].filter(Boolean).join("\n");
 
-  const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [
-    ...input.messages.map((m): Anthropic.Beta.Messages.BetaMessageParam => ({ role: m.from === "scammer" ? "user" : "assistant", content: m.text })),
-    { role: "system", content: status },
-  ];
+  const contents: Content[] = input.messages.map((m) => ({ role: m.from === "scammer" ? "user" : "model", parts: [{ text: m.text }] }));
+  const system = `${SYSTEM}\n\nCurrent state of this case\n${status}`;
 
   const run = (name: ToolName, raw: unknown): { text: string; error?: boolean } => {
     const parsed = schemas[name].safeParse(raw);
@@ -141,33 +139,21 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
   };
 
   for (let step = 0; step < MAX_STEPS; step++) {
-    const res = await client.beta.messages.create({
-      model: MODEL,
-      max_tokens: 6000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "low" },
-      cache_control: { type: "ephemeral" },
-      system: SYSTEM,
-      tools,
-      // On the last step the model must answer in words.
-      tool_choice: step === MAX_STEPS - 1 ? { type: "none" } : { type: "auto" },
-      messages,
-    });
-
-    if (res.stop_reason === "tool_use") {
-      messages.push({ role: "assistant", content: res.content });
-      messages.push({
+    // On the last step the model must answer in words.
+    const content = await callGemini({ system, contents, tools, mode: step === MAX_STEPS - 1 ? "NONE" : "AUTO", signal });
+    const calls = content.parts.flatMap((p) => (p.functionCall ? [p.functionCall] : []));
+    if (calls.length) {
+      contents.push(content); // sent back untouched: Gemini rejects tool calls without their thought signatures
+      contents.push({
         role: "user",
-        content: res.content.filter((b): b is Anthropic.Beta.Messages.BetaToolUseBlock => b.type === "tool_use").map((b) => {
-          const r = b.name in schemas ? run(b.name as ToolName, b.input) : { text: "Unknown tool", error: true };
-          return { type: "tool_result" as const, tool_use_id: b.id, content: r.text, ...(r.error ? { is_error: true } : {}) };
+        parts: calls.map((c) => {
+          const r = Object.hasOwn(schemas, c.name) ? run(c.name as ToolName, c.args ?? {}) : { text: "Unknown tool", error: true };
+          return { functionResponse: { name: c.name, ...(c.id ? { id: c.id } : {}), response: r.error ? { error: r.text } : { result: r.text } } };
         }),
       });
       continue;
     }
-    if (res.stop_reason !== "end_turn") throw new Error(`Model stopped early: ${res.stop_reason}`);
-    const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+    const text = content.parts.map((p) => (p.text && !p.thought ? p.text : "")).join("").trim();
     if (!text) throw new Error("Model returned no reply");
     emit({ type: "reply", text: text.slice(0, 900) });
     return;

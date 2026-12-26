@@ -6,7 +6,7 @@
 
 **Try it live: [phas-gaya.vercel.app](https://phas-gaya.vercel.app)**
 
-> **Current status:** the public demo runs in scripted mode, where written rules choose Kamla's replies and tactics. The Claude agent described below is in the code and tested against a stand-in API, but has not yet been tested with the live service. Adding an API key switches it on.
+> **Current status:** the public demo runs in scripted mode, where written rules choose Kamla's replies and tactics. The Gemini agent described below is in the code and tested against a stand-in API, but has not yet been tested with the live service. Adding an API key switches it on.
 
 ## The problem
 
@@ -52,7 +52,7 @@ We taught it 9 scams that the rules had missed. It then caught 9 of 9 altered co
 ```
 caller's message
   -> pattern extraction (UPI, phone, account, IFSC, link, amount)
-  -> Claude chooses and calls tools, sees the results, and repeats (at most 5 steps)
+  -> Gemini chooses and calls tools, sees the results, and repeats (at most 5 steps)
        set_strategy     phase, tactic, reason, how suspicious the caller is
        record_evidence  rejected unless the caller really said it
        check_network    looks for the same detail in other cases
@@ -80,7 +80,7 @@ Needs Node 20.9 or later.
 
 ```bash
 npm install
-cp .env.example .env.local   # add ANTHROPIC_API_KEY for the AI agent
+cp .env.example .env.local   # add GEMINI_API_KEY for the AI agent
 npm run dev
 ```
 
@@ -95,7 +95,7 @@ npm run build
 1. Push this folder to a public GitHub repository. `.env.local` is ignored by git.
 2. Import the repository in Vercel. It detects Next.js by itself.
 3. Deploy. With no settings it runs in scripted mode.
-4. To turn on the AI, add `ANTHROPIC_API_KEY` under Settings, Environment Variables, and redeploy. Set a spend limit in the Claude Console first. The app limits messages per visitor, but only as a best effort.
+4. To turn on the AI, add `GEMINI_API_KEY` under Settings, Environment Variables, and redeploy. If billing is on for the key, set a spend limit first. The app limits messages per visitor, but only as a best effort.
 
 ## Limits
 
@@ -103,10 +103,10 @@ npm run build
 - It does not file reports. Users report at [cybercrime.gov.in](https://cybercrime.gov.in) or call 1930.
 - Sharing from WhatsApp needs the app installed from Chrome on Android. On iPhone, copy and paste.
 - Messages handed to Kamla go to the app's server to get a reply. They are not stored there.
-- Cases are saved in the visitor's own browser. When the AI is on, messages are sent to Anthropic's API to write replies.
+- Cases are saved in the visitor's own browser. When the AI is on, messages handed to Kamla are sent to Google's Gemini API to write replies. On Gemini's free tier, Google may use them to improve its products. The app says so before the hand-over.
 - The other cases on the network map are invented samples. Linking real cases between users would need a shared database.
 - Captured details are leads, not proof. Scammers often use other people's accounts.
 
 ## Built with
 
-Next.js, React, TypeScript, the Anthropic SDK (Claude Opus 5.6) and the browser's Web Speech API.
+Next.js, React, TypeScript, Google's Gemini API (Gemini 3.8 Flash) and the browser's Web Speech API.

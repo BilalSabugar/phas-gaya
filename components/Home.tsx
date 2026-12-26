@@ -17,7 +17,7 @@ export default function Home({ ai, lang, shared, memory, onRemember, onLang, onS
         </svg>
         <div className="hero-text">
           <h1>Is it a scam? Ask Kamla aunty.</h1>
-          <Checker shared={shared} memory={memory} onRemember={onRemember} onHandOver={onHandOver} onLost={onLost} />
+          <Checker ai={ai} shared={shared} memory={memory} onRemember={onRemember} onHandOver={onHandOver} onLost={onLost} />
         </div>
         <div className="hero-art"><Kamla mood="sly" /><span className="plate">Kamla Aunty, 68</span></div>
       </section>

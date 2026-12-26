@@ -1,4 +1,4 @@
-// Runs the real agent loop against a local stand-in for the API, so no key or spend is needed.
+// Runs the real agent loop against a local stand-in for Gemini, so no key or spend is needed.
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -8,19 +8,20 @@ import { SAMPLE_CASES } from "../lib/network";
 import type { TurnEvent } from "../lib/types";
 
 let server: Server; let requests: any[] = []; let queue: any[] = [];
-const reply = (stop_reason: string, content: any[]) => ({ id: "msg_x", type: "message", role: "assistant", model: "claude-opus-5-6", stop_reason, stop_sequence: null, content, usage: { input_tokens: 1, output_tokens: 1 } });
-const use = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input });
+const ok = (parts: any[], finishReason = "STOP") => ({ candidates: [{ content: { role: "model", parts }, finishReason }] });
+const use = (id: string, name: string, args: unknown, thoughtSignature?: string) => ({ functionCall: { id, name, args }, ...(thoughtSignature ? { thoughtSignature } : {}) });
 
 before(async () => {
   server = createServer((req, res) => {
     let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => {
-      requests.push({ body: JSON.parse(b), beta: req.headers["anthropic-beta"] });
-      res.setHeader("content-type", "application/json"); res.end(JSON.stringify(queue.shift()));
+      requests.push({ url: req.url, key: req.headers["x-goog-api-key"], body: JSON.parse(b) });
+      const next = queue.shift(); res.statusCode = next.status ?? 200;
+      res.setHeader("content-type", "application/json"); res.end(JSON.stringify(next.json ?? next));
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  process.env.ANTHROPIC_API_KEY = "test";
+  process.env.GEMINI_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.GEMINI_API_KEY = "test"; delete process.env.GEMINI_MODEL;
 });
 after(() => { server.close(); });
 
@@ -32,33 +33,43 @@ const go = async (responses: any[]) => {
 };
 
 test("tools run, invented evidence is refused, results go back, reply is sent", async () => {
-  const events = await go([
-    reply("tool_use", [
-      use("t1", "set_strategy", { phase: "hook", scam_type: "Digital arrest", tactic: "Panic", reason: "Threat", suspicion: 140 }),
-      use("t2", "record_evidence", { kind: "name", value: "Rakesh" }),
-      use("t3", "record_evidence", { kind: "upi", value: "made.up@samplepay" }),
-      use("t4", "check_network", { kind: "phone", value: "+91 55501 42210" }),
-    ]),
-    reply("end_turn", [{ type: "text", text: "Hai Ram beta!" }]),
-  ]);
+  const first = [
+    use("t1", "set_strategy", { phase: "hook", scam_type: "Digital arrest", tactic: "Panic", reason: "Threat", suspicion: 140 }, "sig-1"),
+    use("t2", "record_evidence", { kind: "name", value: "Rakesh" }),
+    use("t3", "record_evidence", { kind: "upi", value: "made.up@samplepay" }),
+    use("t4", "check_network", { kind: "phone", value: "+91 55501 42210" }),
+    use("t5", "toString", {}),
+  ];
+  const events = await go([ok(first), ok([{ text: "thinking aloud", thought: true }, { text: "Hai Ram beta!" }])]);
   const strategy = events.find((e) => e.type === "strategy");
   assert.equal(strategy?.type === "strategy" && strategy.strategy.suspicion, 100);
   assert.deepEqual(events.filter((e) => e.type === "evidence").map((e) => e.type === "evidence" && e.item.value), ["Rakesh"]);
   assert.deepEqual(events.at(-1), { type: "reply", text: "Hai Ram beta!" });
-  const results = requests[1].body.messages.at(-1).content;
-  assert.equal(results.length, 4);
-  assert.equal(results[2].is_error, true);
-  assert.match(results[3].content, /Digital arrest, fake police/);
-  assert.match(requests[0].beta, /server-side-fallback/);
-  for (const t of requests[0].body.tools) assert.equal(t.input_schema.additionalProperties, false, t.name);
+  const [, model, results] = requests[1].body.contents;
+  assert.deepEqual(model.parts, first, "thought signatures and ids go back unchanged");
+  assert.deepEqual(results.parts.map((p: any) => p.functionResponse.id), ["t1", "t2", "t3", "t4", "t5"]);
+  assert.match(results.parts[2].functionResponse.response.error, /never said/);
+  assert.match(results.parts[3].functionResponse.response.result, /Digital arrest, fake police/);
+  assert.match(results.parts[4].functionResponse.response.error, /Unknown/);
+  assert.equal(requests[0].url, "/v1beta/models/gemini-3.8-flash:generateContent");
+  assert.equal(requests[0].key, "test");
+  assert.doesNotMatch(JSON.stringify(requests[0].body.tools), /additionalProperties|\$schema/);
 });
 
-test("a refusal surfaces as an error so the route can fall back", async () => {
-  await assert.rejects(go([reply("refusal", [])]), /refusal/);
+test("a blocked prompt, a safety stop and an empty answer all surface as errors", async () => {
+  await assert.rejects(go([{ promptFeedback: { blockReason: "SAFETY" } }]), /blocked/);
+  await assert.rejects(go([ok([], "SAFETY")]), /SAFETY/);
+  await assert.rejects(go([ok([])]), /no reply/);
+});
+
+test("a busy server is retried once, a bad key or used-up quota is not", async () => {
+  assert.equal((await go([{ status: 503, json: {} }, ok([{ text: "Haan beta" }])])).at(-1)?.type, "reply");
+  await assert.rejects(go([{ status: 429, json: { error: { status: "RESOURCE_EXHAUSTED", message: "quota" } } }]), /429 RESOURCE_EXHAUSTED/);
+  assert.equal(requests.length, 1);
 });
 
 test("a model that never stops calling tools is cut off", async () => {
-  await assert.rejects(go(Array.from({ length: 5 }, (_, i) => reply("tool_use", [use(`x${i}`, "inspect_link", { url: "a.example" })]))), /step limit/);
+  await assert.rejects(go(Array.from({ length: 5 }, (_, i) => ok([use(`x${i}`, "inspect_link", { url: "a.example" })]))), /step limit/);
   assert.equal(requests.length, 5);
-  assert.equal(requests[4].body.tool_choice.type, "none");
+  assert.equal(requests[4].body.toolConfig.functionCallingConfig.mode, "NONE");
 });

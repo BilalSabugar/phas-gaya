@@ -1,4 +1,3 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { runAgent } from "@/lib/agent";
 import { extract, merge } from "@/lib/evidence";
@@ -53,7 +52,7 @@ export async function POST(req: Request) {
         send({ type: "log", item: { at: Date.now(), tool: "Evidence saved", text: `${KIND_LABEL[item.kind]}: ${item.value}` } });
       }
       const full = { ...input, evidence: [...input.evidence, ...fresh] };
-      if (!process.env.ANTHROPIC_API_KEY) {
+      if (!process.env.GEMINI_API_KEY) {
         send({ type: "engine", engine: "scripted" });
         runScripted(full, fresh, send);
       } else {
@@ -62,8 +61,7 @@ export async function POST(req: Request) {
           send({ type: "engine", engine: "ai" });
           await runAgent(full, (e) => { if (e.type === "reply") replied = true; send(e); });
         } catch (err) {
-          const why = err instanceof Anthropic.APIError ? `${err.status ?? "network"} ${err.name}` : (err as Error).message;
-          console.error("[agent]", why);
+          console.error("[agent]", (err as Error).message);
           if (!replied) {
             send({ type: "engine", engine: "scripted", note: "The AI didn't answer, so a scripted reply was used." });
             runScripted(full, fresh, send);
