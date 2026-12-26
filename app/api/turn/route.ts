@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { runAgent } from "@/lib/agent";
+import { check } from "@/lib/check";
 import { extract, merge } from "@/lib/evidence";
 import { MOVE_LABEL } from "@/lib/learn";
 import { runScripted } from "@/lib/scripted";
@@ -52,19 +53,21 @@ export async function POST(req: Request) {
         send({ type: "log", item: { at: Date.now(), tool: "Evidence saved", text: `${KIND_LABEL[item.kind]}: ${item.value}` } });
       }
       const full = { ...input, evidence: [...input.evidence, ...fresh] };
-      if (!process.env.GEMINI_API_KEY) {
+      // Blackmail is never left to the model: the scripted engine always stands down.
+      const blackmail = check(full.messages.filter((m) => m.from === "scammer").map((m) => m.text).join("\n")).blackmail;
+      if (!process.env.GEMINI_API_KEY || blackmail) {
         send({ type: "engine", engine: "scripted" });
         runScripted(full, fresh, send);
       } else {
-        let replied = false;
+        let done = false;
         try {
           send({ type: "engine", engine: "ai" });
-          await runAgent(full, (e) => { if (e.type === "reply") replied = true; send(e); });
+          await runAgent(full, (e) => { if (e.type === "reply" || e.type === "close") done = true; send(e); });
         } catch (err) {
           console.error("[agent]", (err as Error).message);
-          if (!replied) {
+          if (!done) {
             send({ type: "engine", engine: "scripted", note: "The AI didn't answer, so a scripted reply was used." });
-            runScripted(full, fresh, send);
+            runScripted(full, [], send); // the agent has already logged the lookups
           }
         }
       }

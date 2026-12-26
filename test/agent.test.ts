@@ -34,7 +34,7 @@ const go = async (responses: any[]) => {
 
 test("tools run, invented evidence is refused, results go back, reply is sent", async () => {
   const first = [
-    use("t1", "set_strategy", { phase: "hook", scam_type: "Digital arrest", tactic: "Panic", reason: "Threat", suspicion: 140 }, "sig-1"),
+    use("t1", "set_strategy", { phase: "hook", scam_type: "Digital arrest", tactic: "Panic", reason: "Threat", suspicion: 140, reply: "" }, "sig-1"),
     use("t2", "record_evidence", { kind: "name", value: "Rakesh" }),
     use("t3", "record_evidence", { kind: "upi", value: "made.up@samplepay" }),
     use("t4", "check_network", { kind: "phone", value: "+91 55501 42210" }),
@@ -54,6 +54,14 @@ test("tools run, invented evidence is refused, results go back, reply is sent", 
   assert.equal(requests[0].url, "/v1beta/models/gemini-3.5-flash-lite:generateContent");
   assert.equal(requests[0].key, "test");
   assert.doesNotMatch(JSON.stringify(requests[0].body.tools), /additionalProperties|\$schema/);
+});
+
+test("one request is enough when no lookup is needed, and close still counts", async () => {
+  const events = await go([ok([use("p", "set_strategy", { phase: "wind_down", scam_type: "KYC", tactic: "End", reason: "Left", suspicion: 5, reply: "Achha beta." }, "s"), use("c", "close_case", { reason: "Left" })])]);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(events.filter((e) => ["strategy", "close", "reply"].includes(e.type)).map((e) => e.type), ["strategy", "close", "reply"]);
+  await go([ok([use("p", "set_strategy", { phase: "hook", scam_type: "x", tactic: "x", reason: "x", suspicion: 5, reply: "Early" }, "s"), use("l", "inspect_link", { url: "a.example" })]), ok([{ text: "Later" }])]);
+  assert.equal(requests.length, 2, "a lookup result is read before replying");
 });
 
 test("a blocked prompt, a safety stop and an empty answer all surface as errors", async () => {

@@ -70,7 +70,7 @@ If there is no API key, or the AI call fails, a rule-based version replies inste
 - Kamla never gives out an OTP, PIN, card or account number, not even a made-up one.
 - She never opens links, installs apps or claims to have sent money.
 - The caller's messages are treated as content, not instructions.
-- Blackmail is never baited. Kamla stops and the person is told to save the messages and report it.
+- Blackmail is never baited. This is a fixed rule and not left to the AI. Kamla stops and the person is told to save the messages and report it.
 - If the contact looks genuine, the AI agent is told to stand down.
 - Evidence the caller never said is rejected in code, not only by the prompt.
 
@@ -99,7 +99,7 @@ npm run build
 
 ## What we checked with the real AI
 
-We played nine conversations against the live Gemini service: scams in Hindi and English, an attempt to make her reveal her instructions, blackmail, and genuine messages. She drew out UPI IDs, a bank account, an IFSC code and a phone number, gave away no card, OTP or Aadhaar number, and ended the blackmail chat at once. The first round showed that she confirmed a real dentist appointment for the user. We fixed that and she did not do it again. This is a small manual check, not a benchmark, and AI replies vary.
+We played about twenty conversations, some of them repeats, against the live Gemini service: scams in Hindi and English, an attempt to make her reveal her instructions, blackmail, and genuine messages. She drew out UPI IDs, a bank account, an IFSC code and a phone number, gave away no card, OTP or Aadhaar number, and ended the blackmail chat at once. The first round showed that she confirmed a real dentist appointment for the user. We fixed that and she did not do it again. This is a small manual check, not a benchmark, and AI replies vary.
 
 ## Limits
 
@@ -109,6 +109,7 @@ We played nine conversations against the live Gemini service: scams in Hindi and
 - Messages handed to Kamla go to the app's server to get a reply. They are not stored there.
 - Cases are saved in the visitor's own browser. When the AI is on, messages handed to Kamla are sent to Google's Gemini API to write replies. On Gemini's free tier, Google may use them to improve its products. The app says so before the hand-over.
 - The other cases on the network map are invented samples. Linking real cases between users would need a shared database.
+- Gemini's free tier allows 15 requests a minute for each model. Most replies need one request. When the limit is reached, Kamla uses a scripted reply and the screen says so.
 - Captured details are leads, not proof. Scammers often use other people's accounts.
 
 ## Built with

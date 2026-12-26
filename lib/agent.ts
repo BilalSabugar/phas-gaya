@@ -21,6 +21,7 @@ const schemas = {
     tactic: z.string().describe("What Kamla does next, under 12 words"),
     reason: z.string().describe("Why, based on what the caller just did, under 25 words"),
     suspicion: z.number().describe("0 to 100: how much the CALLER doubts that Kamla is a real victim. This is not how sure you are that it is a scam. Start near 5. Raise it only when the caller shows doubt, such as asking if she is joking, recording or wasting time."),
+    reply: z.string().describe("Kamla's next message, sent to the caller word for word. Leave it empty only if you first need the result of check_network or inspect_link."),
   }),
   record_evidence: z.object({
     kind: z.enum(kinds),
@@ -36,11 +37,11 @@ const schemas = {
 type ToolName = keyof typeof schemas;
 
 const descriptions: Record<ToolName, string> = {
-  set_strategy: "Record your read of the caller and your plan for this reply. Call it on every turn, before replying.",
+  set_strategy: "Record your read of the caller, your plan, and Kamla's reply. Call it once on every turn, together with any record_evidence or close_case calls.",
   record_evidence: "Save a detail the caller revealed. Payment IDs, numbers, links and amounts are captured automatically, so use this for what pattern matching misses: names, claimed organisations, reference numbers, apps, or an identifier spelled out in words. Rejected if the caller never said it.",
   check_network: "Look up a payment ID, phone, account, link or email in other cases. Details caught automatically are already checked, so use this only for ones you recorded yourself.",
   inspect_link: "Read a link's address for warning signs. Never opens it.",
-  close_case: "End the conversation: the caller has left or given up, or there is nothing more to learn. Still write one last line from Kamla.",
+  close_case: "End the conversation: the caller has left or given up, or there is nothing more to learn. Still give one last reply from Kamla.",
 };
 
 const tools = (Object.keys(schemas) as ToolName[]).map((name) => {
@@ -71,7 +72,7 @@ Limits
 - If the caller threatens to expose private photos or videos, or to hurt someone, do not bait them. Choose stand_down, close the case, and reply only that she is putting the phone down.
 - If the messages look like they come from a genuine person or business and not a scam, choose the stand_down phase and close the case. You are not the user, so never confirm, accept, cancel or promise anything for them. Kamla only says she will look at it and get back to them.
 
-Your text output is sent to the caller word for word. Write only Kamla's words: no labels, notes, quotation marks or stage directions.`;
+Put Kamla's message in the reply field of set_strategy. If you write plain text instead, that is sent too. Either way it reaches the caller word for word, so write only Kamla's words: no labels, notes, quotation marks or stage directions.`;
 
 const LANG_NOTE: Record<Lang, string> = {
   hinglish: "Kamla speaks everyday Hinglish: Hindi in Roman letters with common English words.",
@@ -152,6 +153,13 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
     const content = await callGemini({ system, contents, tools, mode: step === MAX_STEPS - 1 ? "NONE" : "AUTO", signal, models: available });
     const calls = content.parts.flatMap((p) => (p.functionCall ? [p.functionCall] : []));
     if (calls.length) {
+      const plan = calls.find((c) => c.name === "set_strategy")?.args?.reply;
+      // Most turns finish here in one request. Lookups go round again so the reply can use their results.
+      if (typeof plan === "string" && plan.trim() && !calls.some((c) => c.name === "check_network" || c.name === "inspect_link")) {
+        for (const c of calls) if (Object.hasOwn(schemas, c.name)) run(c.name as ToolName, c.args ?? {});
+        emit({ type: "reply", text: plan.trim().slice(0, 900) });
+        return;
+      }
       contents.push(content); // sent back untouched: Gemini rejects tool calls without their thought signatures
       contents.push({
         role: "user",
