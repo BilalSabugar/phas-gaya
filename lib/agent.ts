@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { callGemini, type Content } from "./gemini";
+import { callGemini, models, type Content } from "./gemini";
 import { canonical, groundedIn, inspectLink, merge, validFormat } from "./evidence";
 import { MOVE_LABEL } from "./learn";
 import { matches } from "./network";
@@ -20,7 +20,7 @@ const schemas = {
     scam_type: z.string().describe("Short plain name, such as 'Digital arrest' or 'Bank KYC expiry'"),
     tactic: z.string().describe("What Kamla does next, under 12 words"),
     reason: z.string().describe("Why, based on what the caller just did, under 25 words"),
-    suspicion: z.number().describe("0 to 100: how much the caller doubts Kamla is a real victim"),
+    suspicion: z.number().describe("0 to 100: how much the CALLER doubts that Kamla is a real victim. This is not how sure you are that it is a scam. Start near 5. Raise it only when the caller shows doubt, such as asking if she is joking, recording or wasting time."),
   }),
   record_evidence: z.object({
     kind: z.enum(kinds),
@@ -38,7 +38,7 @@ type ToolName = keyof typeof schemas;
 const descriptions: Record<ToolName, string> = {
   set_strategy: "Record your read of the caller and your plan for this reply. Call it on every turn, before replying.",
   record_evidence: "Save a detail the caller revealed. Payment IDs, numbers, links and amounts are captured automatically, so use this for what pattern matching misses: names, claimed organisations, reference numbers, apps, or an identifier spelled out in words. Rejected if the caller never said it.",
-  check_network: "Look up a payment ID, phone, account, link or email in other cases. Call it when a new one appears.",
+  check_network: "Look up a payment ID, phone, account, link or email in other cases. Details caught automatically are already checked, so use this only for ones you recorded yourself.",
   inspect_link: "Read a link's address for warning signs. Never opens it.",
   close_case: "End the conversation: the caller has left or given up, or there is nothing more to learn. Still write one last line from Kamla.",
 };
@@ -59,7 +59,7 @@ Who Kamla is
 - Her delays are specific and human: the pressure cooker whistles, she reads the number back in the wrong order, the phone shows a photo of her nephew's wedding instead. Invent new ones; never repeat a delay already used in this conversation.
 
 How to work
-- Reply in one to three short sentences, like a phone message. Usually end with one question or a half-finished action that makes the caller explain or repeat something.
+- Reply in one or two short sentences, under 35 words in total, like a phone message. Usually end with one question or a half-finished action that makes the caller explain or repeat something.
 - Aim for details still missing: where to send money, a backup account, a number to call back, a name, a link, their office. The best bait is willingness plus a small obstacle: "UPI is showing red, beta, do you have a bank account number also?"
 - If the caller becomes suspicious, be more ordinary and nearly comply. If they threaten, Kamla gets flustered and asks for help doing what they want.
 - When you have payment details and a contact, or the caller is leaving, wind down.
@@ -69,7 +69,7 @@ Limits
 - Never claim money has been sent. Never open links or install apps; she only struggles with them.
 - Never threaten, insult, or invent a real person, address or police contact.
 - If the caller threatens to expose private photos or videos, or to hurt someone, do not bait them. Choose stand_down, close the case, and reply only that she is putting the phone down.
-- If the messages look like they come from a genuine person or business and not a scam, choose the stand_down phase, reply politely and briefly out of the way, and close the case.
+- If the messages look like they come from a genuine person or business and not a scam, choose the stand_down phase and close the case. You are not the user, so never confirm, accept, cancel or promise anything for them. Kamla only says she will look at it and get back to them.
 
 Your text output is sent to the caller word for word. Write only Kamla's words: no labels, notes, quotation marks or stage directions.`;
 
@@ -79,6 +79,7 @@ const LANG_NOTE: Record<Lang, string> = {
 };
 
 export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): Promise<void> {
+  const available = models();
   const signal = AbortSignal.timeout(45_000); // leaves time for the scripted fallback
   const evidence = [...input.evidence];
   const log = (tool: string, text: string) => emit({ type: "log", item: { at: Date.now(), tool, text } });
@@ -87,10 +88,18 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
   const missing = LINKING.filter((k) => !have.has(k)).map((k) => KIND_LABEL[k]);
   const L = input.lessons;
   const replies = input.messages.filter((m) => m.from === "kamla").length;
+  // Looked up in code, so a new detail is always checked against other cases.
+  const last = input.messages.at(-1)!;
+  const seen = evidence.filter((e) => e.messageId === last.id && LINKING.includes(e.kind)).map((e) => {
+    const n = matches(e.kind, e.value, input.cases, input.id).length;
+    log("Network check", n ? `${KIND_LABEL[e.kind]} appears in ${n} other case${n > 1 ? "s" : ""}` : `${KIND_LABEL[e.kind]} is new`);
+    return `${KIND_LABEL[e.kind]} ${JSON.stringify(e.value)} ${n ? `also appears in ${n} other case${n > 1 ? "s" : ""}` : "is new"}`;
+  });
   const status = [
     LANG_NOTE[input.lang],
     `Replies sent so far: ${replies}.`,
     `Evidence held: ${evidence.map((e) => `${KIND_LABEL[e.kind]} ${JSON.stringify(e.value)}`).join("; ") || "none"}.`,
+    seen.length ? `Just captured and already checked: ${seen.join("; ")}.` : "",
     `Still missing: ${missing.join(", ") || "nothing important"}.`,
     input.strategy ? `Your last plan: ${input.strategy.phase}, suspicion ${input.strategy.suspicion}.` : "This is the first message.",
     L?.cases ? `Learned from ${L.cases} earlier case${L.cases > 1 ? "s" : ""}: ${L.phases.map((p) => `${p.phase} won a new detail ${p.won} of ${p.tries} times`).join("; ")}. Prefer what has worked when it fits this caller.` : "",
@@ -140,7 +149,7 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
 
   for (let step = 0; step < MAX_STEPS; step++) {
     // On the last step the model must answer in words.
-    const content = await callGemini({ system, contents, tools, mode: step === MAX_STEPS - 1 ? "NONE" : "AUTO", signal });
+    const content = await callGemini({ system, contents, tools, mode: step === MAX_STEPS - 1 ? "NONE" : "AUTO", signal, models: available });
     const calls = content.parts.flatMap((p) => (p.functionCall ? [p.functionCall] : []));
     if (calls.length) {
       contents.push(content); // sent back untouched: Gemini rejects tool calls without their thought signatures

@@ -6,7 +6,7 @@
 
 **Try it live: [phas-gaya.vercel.app](https://phas-gaya.vercel.app)**
 
-> **Current status:** the public demo runs in scripted mode, where written rules choose Kamla's replies and tactics. The Gemini agent described below is in the code and tested against a stand-in API, but has not yet been tested with the live service. Adding an API key switches it on.
+> **Two modes:** with a Gemini key, Kamla is an AI agent that plans, uses tools and writes her own replies. Without one, or if Gemini is unavailable, written rules choose her replies. The screen always shows which one is running.
 
 ## The problem
 
@@ -97,6 +97,10 @@ npm run build
 3. Deploy. With no settings it runs in scripted mode.
 4. To turn on the AI, add `GEMINI_API_KEY` under Settings, Environment Variables, and redeploy. If billing is on for the key, set a spend limit first. The app limits messages per visitor, but only as a best effort.
 
+## What we checked with the real AI
+
+We played nine conversations against the live Gemini service: scams in Hindi and English, an attempt to make her reveal her instructions, blackmail, and genuine messages. She drew out UPI IDs, a bank account, an IFSC code and a phone number, gave away no card, OTP or Aadhaar number, and ended the blackmail chat at once. The first round showed that she confirmed a real dentist appointment for the user. We fixed that and she did not do it again. This is a small manual check, not a benchmark, and AI replies vary.
+
 ## Limits
 
 - It does not intercept phone calls. Voice runs in the browser, and speech input works best in Chrome, which may send audio to Google for transcription.
@@ -109,4 +113,4 @@ npm run build
 
 ## Built with
 
-Next.js, React, TypeScript, Google's Gemini API (Gemini 3.8 Flash) and the browser's Web Speech API.
+Next.js, React, TypeScript, Google's Gemini API (Gemini 3.5 Flash-Lite, with 3.1 Flash-Lite as backup) and the browser's Web Speech API.

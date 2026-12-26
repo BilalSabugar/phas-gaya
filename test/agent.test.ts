@@ -15,7 +15,7 @@ before(async () => {
   server = createServer((req, res) => {
     let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => {
       requests.push({ url: req.url, key: req.headers["x-goog-api-key"], body: JSON.parse(b) });
-      const next = queue.shift(); res.statusCode = next.status ?? 200;
+      const next = queue.shift(); if (next.hang) return; res.statusCode = next.status ?? 200;
       res.setHeader("content-type", "application/json"); res.end(JSON.stringify(next.json ?? next));
     });
   });
@@ -23,7 +23,7 @@ before(async () => {
   process.env.GEMINI_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   process.env.GEMINI_API_KEY = "test"; delete process.env.GEMINI_MODEL;
 });
-after(() => { server.close(); });
+after(() => { server.closeAllConnections(); server.close(); });
 
 const go = async (responses: any[]) => {
   requests = []; queue = responses; const events: TurnEvent[] = [];
@@ -51,7 +51,7 @@ test("tools run, invented evidence is refused, results go back, reply is sent", 
   assert.match(results.parts[2].functionResponse.response.error, /never said/);
   assert.match(results.parts[3].functionResponse.response.result, /Digital arrest, fake police/);
   assert.match(results.parts[4].functionResponse.response.error, /Unknown/);
-  assert.equal(requests[0].url, "/v1beta/models/gemini-3.8-flash:generateContent");
+  assert.equal(requests[0].url, "/v1beta/models/gemini-3.5-flash-lite:generateContent");
   assert.equal(requests[0].key, "test");
   assert.doesNotMatch(JSON.stringify(requests[0].body.tools), /additionalProperties|\$schema/);
 });
@@ -62,9 +62,15 @@ test("a blocked prompt, a safety stop and an empty answer all surface as errors"
   await assert.rejects(go([ok([])]), /no reply/);
 });
 
-test("a busy server is retried once, a bad key or used-up quota is not", async () => {
-  assert.equal((await go([{ status: 503, json: {} }, ok([{ text: "Haan beta" }])])).at(-1)?.type, "reply");
-  await assert.rejects(go([{ status: 429, json: { error: { status: "RESOURCE_EXHAUSTED", message: "quota" } } }]), /429 RESOURCE_EXHAUSTED/);
+test("a busy, stalled or used-up model hands over to the backup; a bad key does not", async () => {
+  const full = { status: 429, json: { error: { status: "RESOURCE_EXHAUSTED", message: "quota" } } };
+  assert.equal((await go([{ status: 503, json: {} }, ok([use("a", "inspect_link", { url: "a.example" })]), ok([{ text: "Haan beta" }])])).at(-1)?.type, "reply");
+  assert.deepEqual(requests.map((r) => r.url.match(/3\.\d/)[0]), ["3.5", "3.1", "3.1"], "stays on the backup");
+  process.env.GEMINI_TIMEOUT_MS = "150";
+  assert.equal((await go([{ hang: true }, ok([{ text: "Haan beta" }])])).at(-1)?.type, "reply");
+  delete process.env.GEMINI_TIMEOUT_MS;
+  await assert.rejects(go([full, full, full]), /429 RESOURCE_EXHAUSTED/);
+  await assert.rejects(go([{ status: 400, json: { error: { status: "INVALID_ARGUMENT", message: "key" } } }]), /400/);
   assert.equal(requests.length, 1);
 });
 
