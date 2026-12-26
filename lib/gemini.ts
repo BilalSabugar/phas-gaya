@@ -1,3 +1,5 @@
+import { geminiKey } from "./key";
+
 /** A small client for Google's Gemini generateContent API. */
 const BASE = () => process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com";
 /** Fast models first: a live chat cannot wait. The next one is tried if a model is busy, slow or out of quota. */
@@ -28,7 +30,7 @@ export async function callGemini(o: { system: string; contents: Content[]; tools
     try {
       res = await fetch(`${BASE()}/v1beta/models/${o.models[0]}:generateContent`, {
         method: "POST", body, signal: AbortSignal.any([o.signal, AbortSignal.timeout(PER_TRY())]),
-        headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY ?? "" },
+        headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey() },
       });
     } catch (err) {
       if (o.models.length < 2 || o.signal.aborted) throw err;

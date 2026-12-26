@@ -2,6 +2,7 @@ import { z } from "zod";
 import { runAgent } from "@/lib/agent";
 import { check } from "@/lib/check";
 import { extract, merge } from "@/lib/evidence";
+import { geminiKey } from "@/lib/key";
 import { MOVE_LABEL } from "@/lib/learn";
 import { runScripted } from "@/lib/scripted";
 import { KIND_LABEL, PHASE_LABEL, type EvidenceKind, type Move, type Phase, type TurnEvent } from "@/lib/types";
@@ -55,7 +56,7 @@ export async function POST(req: Request) {
       const full = { ...input, evidence: [...input.evidence, ...fresh] };
       // Blackmail is never left to the model: the scripted engine always stands down.
       const blackmail = check(full.messages.filter((m) => m.from === "scammer").map((m) => m.text).join("\n")).blackmail;
-      if (!process.env.GEMINI_API_KEY || blackmail) {
+      if (!geminiKey() || blackmail) {
         send({ type: "engine", engine: "scripted" });
         runScripted(full, fresh, send);
       } else {
