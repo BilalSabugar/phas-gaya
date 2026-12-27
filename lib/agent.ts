@@ -11,6 +11,8 @@ const MAX_STEPS = 5;
 
 export interface TurnInput {
   id: string; lang: Lang; messages: Message[]; evidence: Evidence[]; strategy: Strategy | null; cases: NetCase[]; lessons?: Lessons;
+  /** The words were spoken on a call and written down by speech recognition. */
+  call?: boolean;
 }
 
 const kinds = Object.keys(KIND_LABEL) as [EvidenceKind, ...EvidenceKind[]];
@@ -111,6 +113,7 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
   const doubtful = check(input.messages.filter((m) => m.from === "scammer").map((m) => m.text).join("\n")).verdict === "unclear";
   const status = [
     LANG_NOTE[input.lang],
+    input.call ? "This is a live phone call. Kamla has just been handed the phone and her reply is read aloud, so keep it under 22 words, easy to say, with no symbols. Speech recognition may have misheard the caller: if something makes no sense, Kamla simply asks again." : "",
     `Replies sent so far: ${replies}.`,
     `Evidence held: ${evidence.map((e) => `${KIND_LABEL[e.kind]} ${JSON.stringify(e.value)}`).join("; ") || "none"}.`,
     seen.length ? `Just captured and already checked: ${seen.join("; ")}.` : "",
@@ -123,6 +126,7 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
   ].filter(Boolean).join("\n");
 
   const contents: Content[] = input.messages.map((m) => ({ role: m.from === "scammer" ? "user" : "model", parts: [{ text: m.text }] }));
+  if (contents[0].role === "model") contents.unshift({ role: "user", parts: [{ text: "(The caller is on the line.)" }] }); // Kamla spoke first
   const system = `${SYSTEM}\n\nCurrent state of this case\n${status}`;
 
   let phase: Strategy["phase"] | null = null, closed = false;

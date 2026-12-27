@@ -4,6 +4,7 @@ import { inspectLink } from "./evidence";
 import { value } from "./learn";
 import { matches } from "./network";
 import { ploysIn, shortlist, weigh } from "./planner";
+import { roman } from "./speech";
 import { KIND_LABEL, LINKING, type Evidence, type Lang, type Strategy, type TurnEvent } from "./types";
 
 type Intent = "leaving" | "accused" | "otp" | "app" | "link" | "threat" | "pay" | "personal" | "offer" | "intro" | "other";
@@ -81,9 +82,9 @@ export function runScripted(input: TurnInput, fresh: Evidence[], emit: (e: TurnE
     emit({ type: "close", reason: "Blackmail: stop replying, save the messages and report it" });
     return;
   }
-  const intent = RULES.find(([, re]) => re.test(last.text))?.[0] ?? "other";
+  const intent = RULES.find(([, re]) => re.test(roman(last.text)))?.[0] ?? "other";
   const [phase, tactic, reason] = TACTIC[intent];
-  const accusations = callers.filter((t) => RULES[1][1].test(t)).length;
+  const accusations = callers.filter((t) => RULES[1][1].test(roman(t))).length;
   const suspicion = Math.min(95, 8 + accusations * 30 + Math.max(0, callers.length - 4) * 4 + (intent === "leaving" ? 20 : 0));
   const used = new Set(input.messages.filter((m) => m.from === "kamla").map((m) => m.text));
   const bank = LINES[input.lang];
@@ -94,7 +95,7 @@ export function runScripted(input: TurnInput, fresh: Evidence[], emit: (e: TurnE
   const rank = (l: string) => value(past.get(l) ?? { tries: 0, won: 0, kept: 0 }) * 100 + (fit(l)?.score ?? 0) * 0.2;
   const own = bank[intent].map((l, i) => ({ l, i })).sort((x, y) => rank(y.l) - rank(x.l) || x.i - y.i).map((x) => x.l);
   const reply = [...own, ...bank.other, ...bank.accused].find((l) => !used.has(l)) ?? bank.other[callers.length % bank.other.length];
-  emit({ type: "strategy", strategy: { phase, tactic, reason, suspicion, scamType: scamType(callers.join(" ")), options: shortlist(weighed, fit(reply)?.ploy) } });
+  emit({ type: "strategy", strategy: { phase, tactic, reason, suspicion, scamType: scamType(roman(callers.join(" "))), options: shortlist(weighed, fit(reply)?.ploy) } });
 
   for (const e of fresh) {
     if (e.kind === "link") { const r = inspectLink(e.value); log("Link inspected", `${r.host}: ${r.warnings.join(", ") || "no obvious warning signs"}`); }

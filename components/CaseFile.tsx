@@ -7,7 +7,7 @@ import { KIND_LABEL, LINKING, type Case } from "@/lib/types";
 import { clock, dateTime, time } from "./format";
 import type { Prefill } from "./Rescue";
 
-const transcript = (c: Case) => c.messages.map((m) => `[${new Date(m.at).toISOString()}] ${m.from === "scammer" ? "CALLER" : "KAMLA (DECOY)"}: ${m.text}`).join("\n");
+const transcript = (c: Case) => c.messages.map((m) => `[${new Date(m.at).toISOString()}] ${m.heard ? "HEARD ON THE CALL" : m.from === "scammer" ? "CALLER" : "KAMLA (DECOY)"}: ${m.text}`).join("\n");
 
 export default function CaseFile({ c, cases, onOpen, onStart, onLost, onClear }: { c: Case | null; cases: Case[]; onOpen: (c: Case) => void; onStart: () => void; onLost: (p: Prefill) => void; onClear: () => void }) {
   const [hash, setHash] = useState("");
@@ -67,7 +67,7 @@ export default function CaseFile({ c, cases, onOpen, onStart, onLost, onClear }:
         {real ? <><p>Phas Gaya does not file reports for you. If you lost money, call <a href="tel:1930">1930</a> first, then attach this file to a complaint at <a href="https://cybercrime.gov.in" target="_blank" rel="noreferrer">cybercrime.gov.in</a>. If they tried but got nothing, report the number on <a href="https://sancharsaathi.gov.in/sfc/" target="_blank" rel="noreferrer">Sanchar Saathi</a>.</p>
           <button className="btn yellow noprint" onClick={() => onLost({ key: c.id, story: `I was contacted by someone running a suspected scam (${c.title}). Their first message was: "${c.messages[0].text}"`, to: payTo })}>I lost money, help me report it</button></> : <p>With a real case, this section explains where to report it.</p>}
         <h2>Full conversation</h2>
-        <ol className="script">{c.messages.map((m) => <li key={m.id}><time>{time(m.at)}</time><b>{m.from === "scammer" ? "Caller" : "Kamla (decoy)"}</b><span>{m.text}</span></li>)}</ol>
+        <ol className="script">{c.messages.map((m) => <li key={m.id}><time>{time(m.at)}</time><b>{m.heard ? "Heard on call" : m.from === "scammer" ? "Caller" : "Kamla (decoy)"}</b><span>{m.text}</span></li>)}</ol>
         <p className="small">Kamla is an invented character run by software, using {c.engine === "ai" ? "live AI" : "scripted replies"} in this case. Details were pulled from the caller&apos;s own messages and may be false or belong to someone else, so treat them as leads and not proof.</p>
         {hash && <p className="small hash">Transcript fingerprint (SHA-256): {hash}. Any later change to the transcript changes this value.</p>}
       </article>

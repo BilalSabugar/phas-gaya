@@ -1,6 +1,6 @@
 # Phas Gaya
 
-**Check a suspicious message, get help after a fraud, and let Kamla aunty waste the scammer's time.**
+**Scam call? Put it on speaker. Kamla aunty listens, warns you the moment it turns into a scam, then takes over and talks to the scammer herself.**
 
 *Phas gaya* is Hindi for "got trapped".
 
@@ -14,7 +14,18 @@ Indians reportedly lost about ₹22,495 crore to cybercrime in 2025 ([ThePrint](
 
 ## The solution
 
-Phas Gaya helps at each stage of a scam:
+### Kamla, take the call
+
+1. **Listen.** The caller is on speaker beside a laptop running Phas Gaya. Their words appear on screen as they speak.
+2. **Warn.** Each trick is named as it is used: claims to be official, makes a threat, demands secrecy. When it becomes a scam the screen turns red and says why.
+3. **Take over.** One tap hands the call to Kamla. She listens, thinks and answers out loud by herself, and keeps the scammer talking.
+4. **Collect.** UPI IDs, account numbers and phone numbers go into a case file as the scammer says them.
+
+No microphone? **Play a sample call** shows the whole thing with an invented caller.
+
+Two things listen at once. Rules on the device react instantly and read Hindi in either script. Gemini reads the same words every few seconds, because rules miss new wording. The AI can raise the alarm but can never switch it off.
+
+Phas Gaya also helps at the other stages of a scam:
 
 1. **Is this a scam?** Paste a message, or share it straight from WhatsApp on Android. It explains each warning sign in plain words. The check runs on the device and the message is not sent anywhere.
 2. **Money already gone?** The steps to take, in order, starting with 1930, plus a complaint written from the details entered.
@@ -77,6 +88,10 @@ If there is no API key, or the AI call fails, a rule-based version replies inste
 - If the contact looks genuine, the AI agent is told to stand down.
 - Evidence the caller never said is rejected in code, not only by the prompt.
 
+### How well the call listener works
+
+We wrote ten short calls the rules had not seen, five scams and five ordinary ones, in English, Hinglish and Hindi. The AI flagged 5 of 5 scams and none of the ordinary calls. The rules alone flagged none of the five scams, and wrongly flagged a cab driver asking for a ride PIN, which we then fixed. We tested with typed text, so this does not measure speech recognition on a noisy line, and it is a small self-written check, not a benchmark.
+
 ## Run it
 
 Needs Node 20.9 or later.
@@ -106,7 +121,9 @@ We played about twenty conversations, some of them repeats, against the live Gem
 
 ## Limits
 
-- It does not intercept phone calls. Voice runs in the browser, and speech input works best in Chrome, which may send audio to Google for transcription.
+- It cannot join a phone call. The caller must be on speaker beside a second device, because a phone usually can't listen to its own call.
+- Speech input works best in Chrome, which sends audio to Google to turn it into words. It can mishear, and it cannot tell the caller's voice from yours, so stay quiet once Kamla is listening. Words heard before she takes over are marked in the case file.
+- While listening with the AI on, the words are sent to Gemini to look for a scam. No sound is recorded, and the words are only saved, in your own browser, if Kamla takes the call.
 - It does not file reports. Users report at [cybercrime.gov.in](https://cybercrime.gov.in) or call 1930.
 - Sharing from WhatsApp needs the app installed from Chrome on Android. On iPhone, copy and paste.
 - Messages handed to Kamla go to the app's server to get a reply. They are not stored there.

@@ -12,7 +12,7 @@ export const KIND_LABEL: Record<EvidenceKind, string> = {
   organisation: "Claimed organisation", reference: "Reference or ID", app: "App pushed",
 };
 
-export interface Message { id: string; from: "scammer" | "kamla"; text: string; at: number; /** Kamla's approach when she wrote this. */ phase?: Phase }
+export interface Message { id: string; from: "scammer" | "kamla"; text: string; at: number; /** Kamla's approach when she wrote this. */ phase?: Phase; /** Heard before Kamla took the call, so it may include the user's own words. */ heard?: boolean }
 export interface Evidence {
   kind: EvidenceKind; value: string; quote: string; messageId: string; by: "pattern" | "agent";
 }
@@ -45,7 +45,7 @@ export interface Case {
   confirmed?: boolean;
   id: string; title: string; startedAt: number; endedAt?: number; lang: Lang;
   messages: Message[]; evidence: Evidence[]; strategy: Strategy | null; log: LogItem[];
-  closed: boolean; closeReason?: string; engine?: "ai" | "scripted"; sample?: boolean;
+  closed: boolean; closeReason?: string; engine?: "ai" | "scripted"; /** Kamla spoke on a live call. */ call?: boolean; sample?: boolean;
 }
 export interface NetCase { id: string; title: string; sample?: boolean; ids: { kind: EvidenceKind; value: string }[] }
 

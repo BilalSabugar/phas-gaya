@@ -1,4 +1,5 @@
 import { extract } from "./evidence";
+import { roman } from "./speech";
 import { SCENARIOS } from "./scenarios";
 import { LINKING, type Case, type EvidenceKind, type Lessons, type Move, type Phase } from "./types";
 
@@ -22,7 +23,8 @@ const MOVES: [Move, RegExp][] = [
 ];
 
 /** One message can do several things. */
-export function movesOf(text: string): Move[] {
+export function movesOf(raw: string): Move[] {
+  const text = roman(raw);
   const found = extract({ id: "", from: "scammer", text, at: 0 });
   const out: Move[] = [];
   if (found.some((e) => ["upi", "bank_account"].includes(e.kind))) out.push("payto");

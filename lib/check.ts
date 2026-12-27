@@ -1,5 +1,6 @@
 import { extract, inspectLink } from "./evidence";
 import { recall, type Memory } from "./learn";
+import { roman } from "./speech";
 import type { Evidence } from "./types";
 
 export type Verdict = "scam" | "careful" | "unclear";
@@ -99,11 +100,11 @@ const stripWarnings = (t: string) =>
    .replace(/[^.!?\n]*\bnever (?:ask|call)s?\b[^.!?\n]*/gi, " ");
 
 export function check(raw: string, learned?: Memory): CheckResult {
-  const text = raw.slice(0, 5000);
+  const text = roman(raw.slice(0, 5000));
   const body = stripWarnings(text);
   const signals: Signal[] = [];
   // A ride PIN or doorstep code is meant to be shared, unless it's said to cancel or refund something.
-  const handover = /\b(?:driver|rider|delivery (?:agent|partner|person|boy|executive))\b/i.test(body) && !/\b(?:cancel|refund|call(?:er)?|verify)\b/i.test(body);
+  const handover = /\b(?:driver|rider|(?:ride|trip|cab) (?:otp|pin|code)|delivery (?:agent|partner|person|boy|executive))\b/i.test(body) && !/\b(?:cancel|refund|call(?:er)?|verify)\b/i.test(body);
   for (const { re, ...r } of RULES) {
     const m = re.exec(body);
     if (m && !(r.id === "code" && handover)) signals.push({ ...r, quote: m[0].trim().slice(0, 110) });

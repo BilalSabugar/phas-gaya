@@ -1,3 +1,4 @@
+import { roman } from "./speech";
 import type { Evidence, EvidenceKind, Message } from "./types";
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/g, "");
@@ -36,14 +37,14 @@ export function validFormat(kind: EvidenceKind, value: string): boolean {
 export function groundedIn(kind: EvidenceKind, value: string, messages: Message[]): Message | null {
   const needle = squash(canonical(kind, value));
   if (!needle) return null;
-  return messages.find((m) => m.from === "scammer" && squash(spoken(m.text)).includes(needle)) ?? null;
+  return messages.find((m) => m.from === "scammer" && (squash(spoken(m.text)).includes(needle) || squash(roman(m.text)).includes(needle))) ?? null;
 }
 
 /** Speech-to-text writes "@" as words. */
 const spoken = (t: string) => t.replace(/\s+at the rate(?: of)?\s+/gi, "@");
 
 export function extract(message: Message): Evidence[] {
-  let text = spoken(message.text);
+  let text = roman(spoken(message.text));
   const out: Evidence[] = [];
   const add = (kind: EvidenceKind, raw: string) => {
     const value = canonical(kind, raw);

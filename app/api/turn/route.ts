@@ -3,6 +3,7 @@ import { runAgent } from "@/lib/agent";
 import { check } from "@/lib/check";
 import { extract, merge } from "@/lib/evidence";
 import { geminiKey } from "@/lib/key";
+import { limited } from "@/lib/limit";
 import { MOVE_LABEL } from "@/lib/learn";
 import { runScripted } from "@/lib/scripted";
 import { KIND_LABEL, PHASE_LABEL, type EvidenceKind, type Move, type Phase, type TurnEvent } from "@/lib/types";
@@ -13,6 +14,7 @@ const kind = z.enum(Object.keys(KIND_LABEL) as [EvidenceKind, ...EvidenceKind[]]
 const Body = z.object({
   id: z.string().max(40),
   lang: z.enum(["hinglish", "english"]),
+  call: z.boolean().optional(),
   messages: z.array(z.object({ id: z.string().max(40), from: z.enum(["scammer", "kamla"]), text: z.string().trim().min(1).max(1000), at: z.number() })).min(1).max(80),
   evidence: z.array(z.object({ kind, value: z.string().max(300), quote: z.string().max(400), messageId: z.string().max(40), by: z.enum(["pattern", "agent"]) })).max(80),
   strategy: z.object({ phase: z.enum(Object.keys(PHASE_LABEL) as [Phase, ...Phase[]]), scamType: z.string().max(80), tactic: z.string().max(200), reason: z.string().max(300), suspicion: z.number() }).nullable(),
@@ -25,20 +27,8 @@ const Body = z.object({
   }).optional(),
 });
 
-// Best effort: each server instance keeps its own count. Set a spend limit on the key as well.
-const hits = new Map<string, number[]>();
-function limited(ip: string): boolean {
-  const now = Date.now();
-  if (hits.size > 5000) hits.clear();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
-  recent.push(now);
-  hits.set(ip, recent);
-  return recent.length > 20;
-}
-
 export async function POST(req: Request) {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
-  if (limited(ip)) return Response.json({ error: "Too many messages in a minute. Wait a moment and try again." }, { status: 429 });
+  if (limited(req, "turn")) return Response.json({ error: "Too many messages in a minute. Wait a moment and try again." }, { status: 429 });
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success || parsed.data.messages.at(-1)?.from !== "scammer")
     return Response.json({ error: "That message could not be read. Keep it under 1,000 characters." }, { status: 400 });
