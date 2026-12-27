@@ -13,13 +13,13 @@ export default function Home({ ai, lang, shared, memory, onRemember, onLang, onS
     <main>
       <section className="hero">
         <svg className="rays" viewBox="-100 -100 200 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          {Array.from({ length: 16 }, (_, i) => <path key={i} d="M0 0L-24 -300L24 -300z" transform={`rotate(${i * 22.5})`} />)}
+          <g>{Array.from({ length: 16 }, (_, i) => <path key={i} d="M0 0L-24 -300L24 -300z" transform={`rotate(${i * 22.5})`} />)}</g>
         </svg>
         <div className="hero-text">
           <h1>Is it a scam? Ask Kamla aunty.</h1>
           <Checker ai={ai} shared={shared} memory={memory} onRemember={onRemember} onHandOver={onHandOver} onLost={onLost} />
         </div>
-        <div className="hero-art"><Kamla mood="sly" /><span className="plate">Kamla Aunty, 68</span></div>
+        <div className="hero-art"><Kamla mood="sly" follow /><span className="plate">Kamla Aunty, 68</span></div>
       </section>
       <section className="lost"><h2>Already sent money?</h2><p>Quick action gives the best chance of stopping the transfer. Get the steps in order, and a complaint written for you.</p><button className="btn yellow" onClick={() => onLost(null)}>Get help now</button></section>
       <section className="reels" aria-labelledby="reels-h">

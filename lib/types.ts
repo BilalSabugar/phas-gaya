@@ -21,10 +21,13 @@ export const PHASE_LABEL: Record<Phase, string> = {
   hook: "Play along", stall: "Waste time", bait: "Bait", extract: "Extract details",
   wind_down: "Wrap up", stand_down: "Stand down",
 };
+/** A ploy she weighed for this reply. */
+export interface Option { label: string; score: number; why: string; picked: boolean }
 export interface Strategy {
   phase: Phase; scamType: string; tactic: string; reason: string;
   /** How suspicious the scammer seems of Kamla, 0 to 100. */
   suspicion: number;
+  options?: Option[];
 }
 export interface LogItem { at: number; tool: string; text: string }
 export type Move = "claim" | "reward" | "threat" | "rush" | "secret" | "money" | "payto" | "code" | "app" | "link" | "doubt" | "leave";

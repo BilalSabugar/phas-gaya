@@ -3,6 +3,7 @@ import { check } from "./check";
 import { inspectLink } from "./evidence";
 import { value } from "./learn";
 import { matches } from "./network";
+import { ploysIn, shortlist, weigh } from "./planner";
 import { KIND_LABEL, LINKING, type Evidence, type Lang, type Strategy, type TurnEvent } from "./types";
 
 type Intent = "leaving" | "accused" | "otp" | "app" | "link" | "threat" | "pay" | "personal" | "offer" | "intro" | "other";
@@ -84,7 +85,16 @@ export function runScripted(input: TurnInput, fresh: Evidence[], emit: (e: TurnE
   const [phase, tactic, reason] = TACTIC[intent];
   const accusations = callers.filter((t) => RULES[1][1].test(t)).length;
   const suspicion = Math.min(95, 8 + accusations * 30 + Math.max(0, callers.length - 4) * 4 + (intent === "leaving" ? 20 : 0));
-  emit({ type: "strategy", strategy: { phase, tactic, reason, suspicion, scamType: scamType(callers.join(" ")) } });
+  const used = new Set(input.messages.filter((m) => m.from === "kamla").map((m) => m.text));
+  const bank = LINES[input.lang];
+  // Each line is judged by what it won before and by how well its ploy fits this moment.
+  const past = new Map(input.lessons?.lines.map((l) => [l.text, l]));
+  const weighed = weigh({ messages: input.messages, evidence: input.evidence, suspicion, lessons: input.lessons });
+  const fit = (l: string) => { const p = ploysIn(l); return weighed.find((w) => p.includes(w.ploy)); };
+  const rank = (l: string) => value(past.get(l) ?? { tries: 0, won: 0, kept: 0 }) * 100 + (fit(l)?.score ?? 0) * 0.2;
+  const own = bank[intent].map((l, i) => ({ l, i })).sort((x, y) => rank(y.l) - rank(x.l) || x.i - y.i).map((x) => x.l);
+  const reply = [...own, ...bank.other, ...bank.accused].find((l) => !used.has(l)) ?? bank.other[callers.length % bank.other.length];
+  emit({ type: "strategy", strategy: { phase, tactic, reason, suspicion, scamType: scamType(callers.join(" ")), options: shortlist(weighed, fit(reply)?.ploy) } });
 
   for (const e of fresh) {
     if (e.kind === "link") { const r = inspectLink(e.value); log("Link inspected", `${r.host}: ${r.warnings.join(", ") || "no obvious warning signs"}`); }
@@ -94,13 +104,6 @@ export function runScripted(input: TurnInput, fresh: Evidence[], emit: (e: TurnE
     }
   }
 
-  const used = new Set(input.messages.filter((m) => m.from === "kamla").map((m) => m.text));
-  const bank = LINES[input.lang];
-  // Lines that worked on earlier callers go first. Untried lines keep a fair chance.
-  const past = new Map(input.lessons?.lines.map((l) => [l.text, l]));
-  const rank = (l: string) => value(past.get(l) ?? { tries: 0, won: 0, kept: 0 });
-  const own = bank[intent].map((l, i) => ({ l, i })).sort((a, b) => rank(b.l) - rank(a.l) || a.i - b.i).map((x) => x.l);
-  const reply = [...own, ...bank.other, ...bank.accused].find((l) => !used.has(l)) ?? bank.other[callers.length % bank.other.length];
   const why = past.get(reply);
   if (why?.won) log("Learned", `This reply won a new detail ${why.won} of ${why.tries} time${why.tries > 1 ? "s" : ""} before`);
   if (intent === "leaving") emit({ type: "close", reason: "The caller gave up and left" });

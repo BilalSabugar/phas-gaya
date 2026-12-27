@@ -76,13 +76,14 @@ export default function NetworkMap({ cases, genuine, currentId }: { cases: NetCa
       {genuine && !groups.length ? <p>When two of your cases share a phone number, payment ID, account or link, they will be joined here.</p> : <div className="net-body">
         <div className="scroll map">
           <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Map of cases joined by shared details">
-            {edges.map(([a, b], i) => <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={b.degree > 1 ? "hot" : ""} opacity={pick && !(near.has(a.id) && near.has(b.id)) ? 0.15 : 1} />)}
+            {edges.map(([a, b], i) => <line key={i} pathLength={1} style={{ animationDelay: `${Math.min(i, 30) * 40}ms` }} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={b.degree > 1 ? "hot" : ""} opacity={pick && !(near.has(a.id) && near.has(b.id)) ? 0.15 : 1} />)}
             {all.map((n) => {
               const r = n.type === "case" ? 17 : 6 + n.degree * 3;
               return (
                 <g key={n.id} transform={`translate(${n.x} ${n.y})`} className={`${n.type} ${n.mine ? "mine" : ""} ${n.id === currentId ? "now" : ""}`} opacity={pick && !near.has(n.id) ? 0.2 : 1}
                   tabIndex={0} role="button" aria-pressed={pick === n.id} aria-label={`${n.type === "case" ? "Case" : "Detail"}: ${n.label}`}
                   onClick={() => setPick(pick === n.id ? null : n.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPick(pick === n.id ? null : n.id); } }}>
+                  {n.type === "id" && n.degree > 1 && <circle className="ripple" r={r} />}
                   <circle r={22} fill="transparent" stroke="none" />
                   {n.type === "case" ? <rect x={-r} y={-r * 0.75} width={r * 2} height={r * 1.5} rx={4} /> : <circle r={r} />}
                   <text y={r + 13}>{n.label}</text>

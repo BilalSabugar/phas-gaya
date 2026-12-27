@@ -41,7 +41,7 @@ test("Kamla prefers the reply that won details before", () => {
   const ask = "Send the payment now";
   const first = (ls?: Case[]) => { let out = ""; const messages: Message[] = [{ id: "1", from: "scammer", text: ask, at: 0 }];
     runScripted({ id: "n", lang: "english", messages, evidence: [], strategy: null, cases: [], lessons: ls && lessons(ls, { id: "n", mode: "practice", messages }) }, [], (e: TurnEvent) => { if (e.type === "reply") out = e.text; }); return out; };
-  const usual = first(), better = "Beta the UPI is showing something red. Do you have a bank account number also? The bank man will help me.";
+  const usual = first(), better = "I wrote it down, but is that middle letter 'p' or 'b'? Say the whole thing once more, no?";
   assert.notEqual(usual, better);
   const past = ["a", "b"].map((id) => mk(id, "practice", [["scammer", ask], ["kamla", usual], ["scammer", "Just do it"], ["kamla", better], ["scammer", "Account number 000123450077"]]));
   assert.equal(scores(past, "line")[0].key, better);

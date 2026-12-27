@@ -50,6 +50,7 @@ export default function Checker({ ai, shared, memory, onRemember, onHandOver, on
       {note && <p role="status" className="note">{note}</p>}
       {r && (
         <div className={`verdict ${v}`} ref={result} tabIndex={-1} role="region" aria-label="Result">
+          {v === "scam" && <span className="stamp" aria-hidden="true">Scam</span>}
           <h2 aria-live="polite">{own === "scam" ? "Treat this as a scam" : own === "unclear" ? "This looks ordinary" : VERDICT_TEXT[v!].title}</h2>
           <p className="lead">{r.blackmail ? "Don't pay and don't reply. Save the messages, block them, and tell someone you trust." : own === "scam" ? "Someone you can't confirm wants something from you. Don't do it. Contact the person or company yourself, using a number you already have." : own === "unclear" ? "It isn't asking you for anything. If that changes, check again." : VERDICT_TEXT[v!].lead}</p>
           {r.verdict === "unclear" && <div className="qs">{QUESTIONS.map(([k, q]) => <fieldset key={k}><legend>{q}</legend>{([["Yes", true], ["No", false]] as [string, boolean][]).map(([l, b]) => <label key={l}><input type="radio" name={`q-${k}`} checked={ans[k] === b} onChange={() => setAns({ ...ans, [k]: b })} /><span>{l}</span></label>)}</fieldset>)}</div>}

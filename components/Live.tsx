@@ -1,10 +1,10 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { MOVE_LABEL } from "@/lib/learn";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { MOVE_LABEL, profile } from "@/lib/learn";
 import { KIND_LABEL, LINKING, PHASE_LABEL, type Case, type Lessons } from "@/lib/types";
 import type { CallState } from "./App";
 import { clock } from "./format";
-import Kamla from "./Kamla";
+import Kamla, { type Mood } from "./Kamla";
 import { canListen, canSpeak } from "./voice";
 
 const CALL_TEXT: Record<CallState, string> = { off: "", listening: "Listening to you", thinking: "Kamla is thinking", speaking: "Kamla is speaking" };
@@ -34,6 +34,19 @@ export default function Live(p: {
   const s = c.strategy;
   const real = c.mode === "real";
   const leads = c.evidence.filter((e) => LINKING.includes(e.kind)).length;
+  const script = useMemo(() => profile(c).path.slice(-4), [c]);
+  // Her face reacts: a sly look when a detail lands, then talking while her reply is new.
+  const [flash, setFlash] = useState<Mood | null>(null);
+  const seen = useRef({ id: c.id, ev: c.evidence.length, msg: c.messages.length });
+  useEffect(() => {
+    const was = seen.current, same = was.id === c.id;
+    const got = same && c.evidence.length > was.ev, spoke = same && c.messages.length > was.msg && c.messages.at(-1)?.from === "kamla";
+    seen.current = { id: c.id, ev: c.evidence.length, msg: c.messages.length };
+    if (!same) setFlash(null); else if (spoke) setFlash("talking"); else if (got) setFlash("sly");
+  }, [c.id, c.evidence.length, c.messages]);
+  useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 2800); return () => clearTimeout(t); }, [flash, c.messages.length]);
+  const mood: Mood = c.closed ? (s?.phase === "stand_down" ? "calm" : "laughing") : p.call === "speaking" ? "talking" : flash ?? (p.busy || (s?.suspicion ?? 0) >= 45 ? "worried" : "calm");
+  const thought = c.closed ? (s?.phase === "stand_down" ? "I have put the phone down." : "Phas gaya!") : p.busy && !flash ? "Hmm, let me think..." : s ? s.tactic : "Who is calling me now?";
   const submit = () => { if (!text.trim() || p.busy) return; void p.onSend(text); setText(""); };
   const copy = async (id: string, t: string) => { try { await navigator.clipboard.writeText(t); setCopied(id); setTimeout(() => setCopied(""), 1500); } catch { setCopied(""); } };
 
@@ -41,7 +54,7 @@ export default function Live(p: {
     <main className="live">
       <section className="phone" aria-label="Chat with Kamla">
         <div className="phone-top">
-          <span className="avatar"><Kamla mood={p.busy ? "worried" : "calm"} /></span>
+          <span className="avatar"><Kamla mood={mood} /></span>
           <div><strong>Kamla Aunty</strong><span>{p.busy ? "typing..." : c.closed ? "conversation over" : "online"}</span></div>
           {voice.speak && <button className="chip" aria-pressed={p.sound} onClick={() => p.onSound(!p.sound)}>{p.sound ? "Voice on" : "Voice off"}</button>}
         </div>
@@ -79,26 +92,30 @@ export default function Live(p: {
           <h2>Inside her head</h2>
           <span className="engine">{c.engine === "ai" ? "AI agent" : c.engine === "scripted" ? "Scripted mode" : "Waiting"}</span>
         </div>
+        <div className={`stage ${p.busy ? "thinking" : ""}`}><Kamla mood={mood} /><div><p key={thought} className="thought">{thought}</p>
         <div className="figures">
           <div><b>{wasted}</b><span>of their time used</span></div>
           <div><b>{leads}</b><span>traceable detail{leads === 1 ? "" : "s"}</span></div>
-        </div>
-        <div className="plan">
-          <p className="phase">{s ? `${PHASE_LABEL[s.phase]}: ${s.tactic}` : "Waiting for the caller's first move"}</p>
-          <p>{s ? s.reason : "She works out the scam, picks a tactic, and changes it as the caller reacts."}</p>
-          <label className="meter"><span>Scammer&apos;s suspicion <b>{s?.suspicion ?? 0}%</b></span><meter min={0} max={100} low={40} high={70} optimum={0} value={s?.suspicion ?? 0} /></label>
-          {!c.closed && p.lessons.next && <p className="next">Likely next move: <b>{MOVE_LABEL[p.lessons.next].toLowerCase()}</b></p>}
-        </div>
+        </div></div></div>
         <h3>Evidence captured</h3>
         {c.evidence.length ? <ul className="ev">{c.evidence.map((e) => <li key={e.kind + e.value} className={LINKING.includes(e.kind) ? "lead" : ""}><span>{KIND_LABEL[e.kind]}</span><b>{e.value}</b></li>)}</ul>
           : <p className="dim">Nothing yet. She is listening for payment IDs, numbers and links.</p>}
+        <div className="plan">
+          <p className="phase">{s ? PHASE_LABEL[s.phase] : "Waiting for the caller's first move"}</p>
+          <p>{s ? s.reason : "She works out the scam, picks a tactic, and changes it as the caller reacts."}</p>
+          {s?.options && <ol className="ploys" key={c.messages.length} aria-label="Ploys she weighed">{s.options.map((o) => <li key={o.label} className={o.picked ? "picked" : ""}><span><b>{o.label}</b>{o.picked && <em>chosen</em>}</span><i><u style={{ width: `${o.score}%` }} /></i><small>{o.why}</small></li>)}</ol>}
+          <div className="meter"><span>Scammer&apos;s suspicion <b>{s?.suspicion ?? 0}%</b></span><div role="meter" aria-label="Scammer's suspicion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={s?.suspicion ?? 0}><u className={(s?.suspicion ?? 0) >= 45 ? "hot" : ""} style={{ width: `${s?.suspicion ?? 0}%` }} /></div></div>
+          {!c.closed && p.lessons.next && <p className="next">Likely next move: <b>{MOVE_LABEL[p.lessons.next].toLowerCase()}</b></p>}
+        </div>
+        {script.length > 0 && <><h3>The scammer&apos;s script so far</h3><ol className="script-path">{script.map((m) => <li key={`${m.n}${m.move}`}>{MOVE_LABEL[m.move]}</li>)}</ol></>}
         <h3>Actions</h3>
         {c.log.length ? <ol className="log" ref={log}>{c.log.map((l, i) => <li key={i}><b>{l.tool}</b> {l.text}</li>)}</ol> : <p className="dim">Each step she takes will be listed here.</p>}
         {!c.closed && c.messages.length > 0 && <button className="btn yellow" onClick={p.onEnd}>{real ? "Finish and close the case" : "Reveal and close the case"}</button>}
       </section>
 
       <dialog ref={dialog} className="reveal" onClose={p.onCloseReveal} aria-labelledby="rev-h">
-        <Kamla mood="sly" />
+        {p.reveal && c.strategy?.phase !== "stand_down" && <div className="petals" aria-hidden="true">{Array.from({ length: 22 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 11) * 0.22}s`, animationDuration: `${2.6 + (i % 5) * 0.5}s` }} />)}</div>}
+        <Kamla mood={c.strategy?.phase === "stand_down" ? "calm" : "laughing"} />
         <div>
           <h2 id="rev-h">{c.strategy?.phase === "stand_down" ? "Kamla has stopped here." : real ? "Phas gaya! Case closed." : c.engine === "ai" ? "Phas gaya! You were talking to an AI." : "Phas gaya! You were talking to a bot."}</h2>
           {c.strategy?.phase === "stand_down" ? <p>{c.closeReason}.</p> : <p>Kamla kept the caller busy for <b>{wasted}</b> and captured <b>{c.evidence.length} detail{c.evidence.length === 1 ? "" : "s"}</b>, {leads} of them traceable.{real ? " Block them now and report what you have." : " They got nothing."}</p>}

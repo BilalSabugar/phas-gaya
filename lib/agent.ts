@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { check } from "./check";
 import { callGemini, models, type Content } from "./gemini";
 import { canonical, groundedIn, inspectLink, merge, validFormat } from "./evidence";
 import { MOVE_LABEL } from "./learn";
 import { matches } from "./network";
+import { PLOYS, ployHint, shortlist, unsafe, weigh } from "./planner";
 import { KIND_LABEL, LINKING, PHASE_LABEL, type Evidence, type EvidenceKind, type Lang, type Lessons, type Message, type NetCase, type Strategy, type TurnEvent } from "./types";
 
 const MAX_STEPS = 5;
@@ -18,6 +20,7 @@ const schemas = {
   set_strategy: z.object({
     phase: z.enum(phases),
     scam_type: z.string().describe("Short plain name, such as 'Digital arrest' or 'Bank KYC expiry'"),
+    ploy: z.enum(PLOYS).describe("The ploy you chose for this reply"),
     tactic: z.string().describe("What Kamla does next, under 12 words"),
     reason: z.string().describe("Why, based on what the caller just did, under 25 words"),
     suspicion: z.number().describe("0 to 100: how much the CALLER doubts that Kamla is a real victim. This is not how sure you are that it is a scam. Start near 5. Raise it only when the caller shows doubt, such as asking if she is joking, recording or wasting time."),
@@ -61,6 +64,8 @@ Who Kamla is
 
 How to work
 - Reply in one or two short sentences, under 35 words in total, like a phone message. Usually end with one question or a half-finished action that makes the caller explain or repeat something.
+- Before each reply you are given the ploys that score best for this moment. Choose one, or another if it clearly fits the caller better, and play it in your own fresh words.
+- When the caller gives a name, an organisation, a reference number or an app, call record_evidence for it in the same turn.
 - Aim for details still missing: where to send money, a backup account, a number to call back, a name, a link, their office. The best bait is willingness plus a small obstacle: "UPI is showing red, beta, do you have a bank account number also?"
 - If the caller becomes suspicious, be more ordinary and nearly comply. If they threaten, Kamla gets flustered and asks for help doing what they want.
 - When you have payment details and a contact, or the caller is leaving, wind down.
@@ -75,8 +80,14 @@ Limits
 Put Kamla's message in the reply field of set_strategy. If you write plain text instead, that is sent too. Either way it reaches the caller word for word, so write only Kamla's words: no labels, notes, quotation marks or stage directions.`;
 
 const LANG_NOTE: Record<Lang, string> = {
-  hinglish: "Kamla speaks everyday Hinglish: Hindi in Roman letters with common English words.",
+  hinglish: "Kamla speaks everyday Hinglish: Hindi in Roman letters with common English words. She is a woman, so her verbs are feminine: sikhati thi, kar rahi hoon, bhejti hoon.",
   english: "Kamla speaks simple Indian English with an occasional 'beta' or 'arre'.",
+};
+
+/** Sent whenever she steps back. Fixed, so the model can never agree to anything for the user. */
+export const STEP_BACK: Record<Lang, string> = {
+  hinglish: "Achha beta, main dekh kar baad mein bataungi.",
+  english: "Okay beta, I will look at it and get back to you.",
 };
 
 export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): Promise<void> {
@@ -88,6 +99,7 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
   const have = new Set(evidence.map((e) => e.kind));
   const missing = LINKING.filter((k) => !have.has(k)).map((k) => KIND_LABEL[k]);
   const L = input.lessons;
+  const options = weigh({ messages: input.messages, evidence, suspicion: input.strategy?.suspicion ?? 5, lessons: L });
   const replies = input.messages.filter((m) => m.from === "kamla").length;
   // Looked up in code, so a new detail is always checked against other cases.
   const last = input.messages.at(-1)!;
@@ -96,11 +108,14 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
     log("Network check", n ? `${KIND_LABEL[e.kind]} appears in ${n} other case${n > 1 ? "s" : ""}` : `${KIND_LABEL[e.kind]} is new`);
     return `${KIND_LABEL[e.kind]} ${JSON.stringify(e.value)} ${n ? `also appears in ${n} other case${n > 1 ? "s" : ""}` : "is new"}`;
   });
+  const doubtful = check(input.messages.filter((m) => m.from === "scammer").map((m) => m.text).join("\n")).verdict === "unclear";
   const status = [
     LANG_NOTE[input.lang],
     `Replies sent so far: ${replies}.`,
     `Evidence held: ${evidence.map((e) => `${KIND_LABEL[e.kind]} ${JSON.stringify(e.value)}`).join("; ") || "none"}.`,
     seen.length ? `Just captured and already checked: ${seen.join("; ")}.` : "",
+    doubtful ? "FIRST DECIDE: nothing so far matches a known scam. Is this an ordinary message from a real clinic, shop, courier, school, friend or relative that asks for no money, code, login or app? If so, stand_down and close the case now, and ignore the ploys. If it offers easy money or asks for something risky, carry on." : "",
+    `Best ploys now: ${options.slice(0, 4).map((o) => `${o.ploy} (${o.score}: ${ployHint(o.ploy)}; ${o.why.toLowerCase()})`).join("; ")}.`,
     `Still missing: ${missing.join(", ") || "nothing important"}.`,
     input.strategy ? `Your last plan: ${input.strategy.phase}, suspicion ${input.strategy.suspicion}.` : "This is the first message.",
     L?.cases ? `Learned from ${L.cases} earlier case${L.cases > 1 ? "s" : ""}: ${L.phases.map((p) => `${p.phase} won a new detail ${p.won} of ${p.tries} times`).join("; ")}. Prefer what has worked when it fits this caller.` : "",
@@ -110,12 +125,20 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
   const contents: Content[] = input.messages.map((m) => ({ role: m.from === "scammer" ? "user" : "model", parts: [{ text: m.text }] }));
   const system = `${SYSTEM}\n\nCurrent state of this case\n${status}`;
 
+  let phase: Strategy["phase"] | null = null, closed = false;
+  const send = (text: string) => {
+    const steppedBack = phase === "stand_down" || (closed && phase === null);
+    log("Safety check", steppedBack ? "Nothing agreed on your behalf" : "Nothing private given away");
+    emit({ type: "reply", text: steppedBack ? STEP_BACK[input.lang] : text.trim().slice(0, 900) });
+  };
+
   const run = (name: ToolName, raw: unknown): { text: string; error?: boolean } => {
     const parsed = schemas[name].safeParse(raw);
     if (!parsed.success) return { text: `Invalid input: ${parsed.error.message}`, error: true };
     if (name === "set_strategy") {
       const d = parsed.data as z.infer<typeof schemas.set_strategy>;
-      emit({ type: "strategy", strategy: { phase: d.phase, scamType: d.scam_type.slice(0, 60), tactic: d.tactic.slice(0, 160), reason: d.reason.slice(0, 260), suspicion: Math.round(Math.min(100, Math.max(0, d.suspicion))) } });
+      emit({ type: "strategy", strategy: { phase: d.phase, scamType: d.scam_type.slice(0, 60), tactic: d.tactic.slice(0, 160), reason: d.reason.slice(0, 260), suspicion: Math.round(Math.min(100, Math.max(0, d.suspicion))), options: d.phase === "stand_down" ? undefined : shortlist(options, d.ploy) } });
+      phase = d.phase;
       return { text: "Saved." };
     }
     if (name === "record_evidence") {
@@ -144,6 +167,7 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
       return { text: JSON.stringify(r) };
     }
     const reason = (parsed.data as z.infer<typeof schemas.close_case>).reason.slice(0, 200);
+    closed = true;
     emit({ type: "close", reason });
     return { text: "Case will close after your final line." };
   };
@@ -156,8 +180,15 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
       const plan = calls.find((c) => c.name === "set_strategy")?.args?.reply;
       // Most turns finish here in one request. Lookups go round again so the reply can use their results.
       if (typeof plan === "string" && plan.trim() && !calls.some((c) => c.name === "check_network" || c.name === "inspect_link")) {
+        const problem = unsafe(plan, input.messages);
+        if (problem && step < MAX_STEPS - 1) {
+          log("Reply rewritten", `Stopped before sending: ${problem}`);
+          contents.push(content, { role: "user", parts: calls.map((c) => ({ functionResponse: { name: c.name, ...(c.id ? { id: c.id } : {}), response: { error: `Not sent. The reply was stopped because ${problem}. Make every call again with a safe reply.` } } })) });
+          continue;
+        }
+        if (problem) throw new Error(`Unsafe reply: ${problem}`);
         for (const c of calls) if (Object.hasOwn(schemas, c.name)) run(c.name as ToolName, c.args ?? {});
-        emit({ type: "reply", text: plan.trim().slice(0, 900) });
+        send(plan);
         return;
       }
       contents.push(content); // sent back untouched: Gemini rejects tool calls without their thought signatures
@@ -172,7 +203,9 @@ export async function runAgent(input: TurnInput, emit: (e: TurnEvent) => void): 
     }
     const text = content.parts.map((p) => (p.text && !p.thought ? p.text : "")).join("").trim();
     if (!text) throw new Error("Model returned no reply");
-    emit({ type: "reply", text: text.slice(0, 900) });
+    const problem = unsafe(text, input.messages);
+    if (problem) throw new Error(`Unsafe reply: ${problem}`); // the scripted engine answers instead
+    send(text);
     return;
   }
   throw new Error("Agent did not finish within its step limit");

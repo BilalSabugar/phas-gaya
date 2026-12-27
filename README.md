@@ -52,12 +52,14 @@ We taught it 9 scams that the rules had missed. It then caught 9 of 9 altered co
 ```
 caller's message
   -> pattern extraction (UPI, phone, account, IFSC, link, amount)
+  -> planner scores nine ploys against the caller's move, the missing evidence, their suspicion and past cases
   -> Gemini chooses and calls tools, sees the results, and repeats (at most 5 steps)
-       set_strategy     phase, tactic, reason, how suspicious the caller is
+       set_strategy     phase, ploy, tactic, reason, suspicion, and her reply
        record_evidence  rejected unless the caller really said it
        check_network    looks for the same detail in other cases
        inspect_link     reads the address only, never opens it
        close_case       ends the chat when there is nothing left to learn
+  -> safety check: stops any reply with an invented number, a claim that money was sent, or a repeat
   -> Kamla's reply
 ```
 
@@ -70,6 +72,7 @@ If there is no API key, or the AI call fails, a rule-based version replies inste
 - Kamla never gives out an OTP, PIN, card or account number, not even a made-up one.
 - She never opens links, installs apps or claims to have sent money.
 - The caller's messages are treated as content, not instructions.
+- When a message looks genuine, Kamla steps back with one fixed line, so the AI can never agree to anything for the user.
 - Blackmail is never baited. This is a fixed rule and not left to the AI. Kamla stops and the person is told to save the messages and report it.
 - If the contact looks genuine, the AI agent is told to stand down.
 - Evidence the caller never said is rejected in code, not only by the prompt.

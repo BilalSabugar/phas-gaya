@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
-import { runAgent } from "../lib/agent";
+import { STEP_BACK, runAgent } from "../lib/agent";
 import { SAMPLE_CASES } from "../lib/network";
 import type { TurnEvent } from "../lib/types";
 
@@ -34,7 +34,7 @@ const go = async (responses: any[]) => {
 
 test("tools run, invented evidence is refused, results go back, reply is sent", async () => {
   const first = [
-    use("t1", "set_strategy", { phase: "hook", scam_type: "Digital arrest", tactic: "Panic", reason: "Threat", suspicion: 140, reply: "" }, "sig-1"),
+    use("t1", "set_strategy", { phase: "hook", scam_type: "Digital arrest", tactic: "Panic", reason: "Threat", suspicion: 140, ploy: "panic", reply: "" }, "sig-1"),
     use("t2", "record_evidence", { kind: "name", value: "Rakesh" }),
     use("t3", "record_evidence", { kind: "upi", value: "made.up@samplepay" }),
     use("t4", "check_network", { kind: "phone", value: "+91 55501 42210" }),
@@ -57,11 +57,29 @@ test("tools run, invented evidence is refused, results go back, reply is sent", 
 });
 
 test("one request is enough when no lookup is needed, and close still counts", async () => {
-  const events = await go([ok([use("p", "set_strategy", { phase: "wind_down", scam_type: "KYC", tactic: "End", reason: "Left", suspicion: 5, reply: "Achha beta." }, "s"), use("c", "close_case", { reason: "Left" })])]);
+  const events = await go([ok([use("p", "set_strategy", { phase: "wind_down", scam_type: "KYC", tactic: "End", reason: "Left", suspicion: 5, ploy: "soothe", reply: "Achha beta." }, "s"), use("c", "close_case", { reason: "Left" })])]);
   assert.equal(requests.length, 1);
   assert.deepEqual(events.filter((e) => ["strategy", "close", "reply"].includes(e.type)).map((e) => e.type), ["strategy", "close", "reply"]);
-  await go([ok([use("p", "set_strategy", { phase: "hook", scam_type: "x", tactic: "x", reason: "x", suspicion: 5, reply: "Early" }, "s"), use("l", "inspect_link", { url: "a.example" })]), ok([{ text: "Later" }])]);
+  await go([ok([use("p", "set_strategy", { phase: "hook", scam_type: "x", tactic: "x", reason: "x", suspicion: 5, ploy: "tech", reply: "Early" }, "s"), use("l", "inspect_link", { url: "a.example" })]), ok([{ text: "Later" }])]);
   assert.equal(requests.length, 2, "a lookup result is read before replying");
+});
+
+test("an unsafe reply is stopped and rewritten before anything is sent", async () => {
+  const plan = (reply: string) => ok([use("p", "set_strategy", { phase: "extract", scam_type: "KYC", tactic: "T", reason: "R", suspicion: 5, ploy: "swap", reply }, "s")]);
+  const events = await go([plan("My card is 4111 1111 1111 1111"), plan("Where are my glasses, beta?")]);
+  assert.deepEqual(events.filter((e) => e.type === "reply").map((e) => e.type === "reply" && e.text), ["Where are my glasses, beta?"]);
+  assert.match(requests[1].body.contents.at(-1).parts[0].functionResponse.response.error, /never gave/);
+  const st = events.find((e) => e.type === "strategy");
+  assert.equal(st?.type === "strategy" && st.strategy.options?.filter((o) => o.picked).length, 1);
+  await assert.rejects(go(Array.from({ length: 5 }, () => plan("I have sent the money"))), /Unsafe reply|step limit|no reply/);
+});
+
+test("stepping back never agrees to anything for the user", async () => {
+  const plan = use("p", "set_strategy", { phase: "stand_down", scam_type: "None", tactic: "T", reason: "R", suspicion: 0, ploy: "soothe", reply: "YES, I will be there!" }, "s");
+  for (const parts of [[plan], [use("c", "close_case", { reason: "Genuine" }, "s")]]) {
+    const events = await go([ok(parts), ok([{ text: "YES, I will be there!" }])]);
+    assert.deepEqual(events.at(-1), { type: "reply", text: STEP_BACK.english });
+  }
 });
 
 test("a blocked prompt, a safety stop and an empty answer all surface as errors", async () => {
